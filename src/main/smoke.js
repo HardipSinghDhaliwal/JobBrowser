@@ -162,7 +162,7 @@ async function run({ tabs, store, runner, browser }) {
     await tabs.shell.webContents.executeJavaScript('document.getElementById("newtab").click(); true');
     await sleep(600);
     out.checks.plusOpensTab = tabs.order.length === before + 1;
-    out.checks.panelBridge = await tabs.panel.webContents.executeJavaScript('typeof chrome.storage.local.get === "function" && !!document.getElementById("fillBtn")');
+    out.checks.panelBridge = await tabs.panel.webContents.executeJavaScript('typeof chrome.storage.local.get === "function" && !!document.getElementById("fillBtn") && !!document.getElementById("tailorMakeDefaultBtn") && typeof JafDefaultResume === "object"');
 
     const c = await fillOn(tabs, base + 'conditional.html');
     out.checks.jobTabHasNoBridge = await c.tab.view.webContents.executeJavaScript('typeof window.jbBridge === "undefined" && typeof window.chrome?.storage === "undefined" && typeof require === "undefined"');

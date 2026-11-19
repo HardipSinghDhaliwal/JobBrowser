@@ -1,6 +1,6 @@
 {
  "source": "/Users/hardipdhaliwal/Downloads/job-application-filler-1",
- "commit": "d8ddfcd3c6cf177f7b386bb9252c43e61a159933",
+ "commit": "8cd966675f8a392b78f70f1c3042d58f2d3870b8",
  "files": {
   "autopilot-ui.js": "2df10f90008608b33dbbd8082d2fccc675e6bdcb0ee50e435cc4312a07cfcc01",
   "autopilot.html": "2a90adef5ca981714cbb504c374afde377c680ebc682765d7a262ff2696e74d8",
@@ -67,10 +67,10 @@
   "tracker.html": "887223ffcd149bf20cf0b7967e6344635ddea64624cc43fa5147727425ac2675",
   "tracker.js": "56026d2b2ffd891308a48b9f1b969759e4b453f5e0d86be69c9ea08ee04db960",
   "usage-tracking.js": "cfacdc569bbabe3566d2a75703dc5cc2e0cd0e51a27559298137d30be6769ef1",
-  "vendor/jaf-core/MANIFEST.json": "6571dee4d1024291cd964af74c998bb2aa815e68eaf2cfbea4491187d0bc6700",
+  "vendor/jaf-core/MANIFEST.json": "9058e6f35bfa4e32d1d71666abad556a085b67ffb71d2cd36d904e4bf9d38b8a",
   "vendor/jaf-core/ai.js": "5af779855007d5d69322183318768175acb6207b7be993da9644e6eed6c341cf",
   "vendor/jaf-core/facts.js": "af39e47d8b46bb72360f05fef2da2a26f8ff8474fffa95f5b5ba0a08ea973b96",
-  "vendor/jaf-core/fill.js": "7cdb2ce2e7bcaf9bd32f124681f6fa4b11020c407170d6ec4605dbeb0fe847e3",
+  "vendor/jaf-core/fill.js": "789937a8c0bb60905019d28452a3a3ee2148227aed85652d839b09c140b0b797",
   "vendor/jaf-core/match.js": "119b2dff6b622d6d6da8a5bd337d25b60ca48287db386ed7eb398d7c111025e1",
   "vendor/jaf-core/page-apply.js": "82f7bf7eedbd8c822a008e80679e5a0ebd20a625f94b1ef57a8704ab3603ce2c",
   "vendor/jaf-core/page-collect.js": "3b49fb7e646127d2c716d832295ea76d1a84b2e68c958200fc45be9e75243367",

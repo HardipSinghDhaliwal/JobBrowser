@@ -9,12 +9,18 @@
   <header id="bar">
     <div id="tabstrip" role="tablist" aria-label="Tabs"></div>
     <div id="toolbar">
-      <button id="back" title="Back" aria-label="Back">‹</button>
-      <button id="forward" title="Forward" aria-label="Forward">›</button>
-      <button id="reload" title="Reload" aria-label="Reload">↻</button>
-      <form id="addr"><input id="url" spellcheck="false" autocomplete="off" placeholder="Search or enter a job site address" aria-label="Address"></form>
+      <button id="back" class="icon" title="Back (⌘[)" aria-label="Back">‹</button>
+      <button id="forward" class="icon" title="Forward (⌘])" aria-label="Forward">›</button>
+      <button id="reload" class="icon" title="Reload (⌘R)" aria-label="Reload">↻</button>
+      <form id="addr">
+        <span id="lock" aria-hidden="true"></span>
+        <input id="url" list="suggest" spellcheck="false" autocomplete="off" placeholder="Search Google or type a web address" aria-label="Address and search bar">
+        <datalist id="suggest"></datalist>
+        <button id="star" type="button" class="icon flat" title="Bookmark this page (⌘D)" aria-label="Bookmark this page" aria-pressed="false">☆</button>
+      </form>
+      <button id="downloads" class="icon" title="Downloads" aria-label="Downloads">↓<span id="dlBadge" hidden></span></button>
       <div id="apply" aria-live="polite">
-        <button id="applyStart" class="primary" title="Fill this application page by page and stop before submitting">Apply</button>
+        <button id="applyStart" class="primary" title="Fill this application page by page; stops before submitting">Apply</button>
         <button id="applyPause" hidden>Pause</button>
         <button id="applyResume" hidden>Resume</button>
         <button id="applyNext" hidden title="I have checked this page: go on">Continue</button>
@@ -23,11 +29,21 @@
       </div>
       <button id="tracker" title="Application tracker">Tracker</button>
       <button id="settings" title="Settings">Settings</button>
-      <button id="panel" title="Show or hide the side panel" aria-pressed="true">Panel</button>
+      <button id="panel" title="Show or hide the side panel (⌘⇧P)" aria-pressed="true">Panel</button>
+    </div>
+    <div id="sub">
+      <nav id="bookmarks" aria-label="Bookmarks"></nav>
+      <form id="find" hidden>
+        <input id="findText" placeholder="Find in page" aria-label="Find in page" spellcheck="false">
+        <span id="findCount"></span>
+        <button type="button" id="findPrev" class="icon flat" aria-label="Previous match">⌃</button>
+        <button type="button" id="findNext" class="icon flat" aria-label="Next match">⌄</button>
+        <button type="button" id="findClose" class="icon flat" aria-label="Close find">×</button>
+      </form>
     </div>
   </header>
   <section id="log" hidden aria-label="Apply step log">
-    <div id="logHead"><strong id="logTitle">Apply</strong><span id="logStatus"></span></div>
+    <div id="logHead"><strong>Apply</strong><span id="logStatus"></span></div>
     <ol id="steps"></ol>
   </section>
   <script src="shell.js"></script>

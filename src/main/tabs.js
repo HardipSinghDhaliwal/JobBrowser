@@ -14,7 +14,7 @@
 const { BaseWindow, WebContentsView, shell, screen } = require('electron');
 const { FrameManager } = require('./frames');
 
-const TOOLBAR_H = 84;
+const TOOLBAR_H = 112;   // tab strip 36 + toolbar 46 + bookmarks/find bar 30
 const PANEL_W = 400;
 
 class Tabs {
@@ -52,6 +52,9 @@ class Tabs {
   bounds() {
     const [w, h] = this.win.getContentSize();
     const pw = this.panelOpen ? PANEL_W : 0;
+    if (this.htmlFullscreen) {   // a video or page asked for full screen: the page gets the whole window
+      return { shell: { x: 0, y: 0, width: w, height: h }, tab: { x: 0, y: 0, width: w, height: h }, panel: { x: w, y: 0, width: 0, height: 0 } };
+    }
     return {
       shell: { x: 0, y: 0, width: w, height: h },
       tab: { x: 0, y: TOOLBAR_H, width: w - pw, height: h - TOOLBAR_H },
@@ -93,8 +96,10 @@ class Tabs {
 
   info(t) {
     const wc = t.view.webContents;
-    return { id: t.id, windowId: 1, index: this.order.indexOf(t.id), active: t.id === this.active, url: wc.getURL(),
-      title: wc.getTitle(), status: wc.isLoading() ? 'loading' : 'complete', kind: t.kind };
+    const url = t.failedUrl || wc.getURL();
+    return { id: t.id, windowId: 1, index: this.order.indexOf(t.id), active: t.id === this.active, url,
+      title: t.failedUrl ? 'Page not loaded' : wc.getTitle(), status: wc.isLoading() ? 'loading' : 'complete', kind: t.kind,
+      favIconUrl: t.favicon || undefined };
   }
 
   create(url, { active = true } = {}) {
@@ -110,7 +115,7 @@ class Tabs {
     this.order.push(id);
     this.win.contentView.addChildView(view, this.win.contentView.children.indexOf(this.panel));
     const wc = view.webContents;
-    if (ext) this.onExtPage('tab:' + id, wc); else this.guardJobTab(t);
+    if (ext) this.onExtPage('tab:' + id, wc); else { this.guardJobTab(t); if (this.browser) this.browser.attach(t); }
     const changed = (change) => { this.emit('tabs.onUpdated', [id, change, this.info(t)]); this.shellState(); };
     wc.on('did-start-loading', () => changed({ status: 'loading' }));
     wc.on('did-stop-loading', () => changed({ status: 'complete' }));
@@ -125,9 +130,13 @@ class Tabs {
   // Job tabs: new windows become tabs, navigation stays on the web.
   guardJobTab(t) {
     const wc = t.view.webContents;
-    wc.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//i.test(url)) setImmediate(() => this.create(url, { active: true }));
-      return { action: 'deny' };
+    wc.setWindowOpenHandler((d) => (this.browser ? this.browser.windowOpen(t, d) : { action: 'deny' }));
+    // A sign-in popup: same rules as a tab, and it cannot open more windows.
+    wc.on('did-create-window', (child) => {
+      const cw = child.webContents;
+      cw.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) setImmediate(() => this.create(url)); return { action: 'deny' }; });
+      cw.on('will-navigate', (e, url) => { if (!/^https?:\/\//i.test(url)) e.preventDefault(); });
+      cw.on('will-attach-webview', (e) => e.preventDefault());
     });
     wc.on('will-navigate', (e, url) => {
       if (/^https?:\/\//i.test(url) || url === 'about:blank') return;
@@ -149,6 +158,7 @@ class Tabs {
   close(id) {
     const t = this.tabs.get(id);
     if (!t) return;
+    if (this.browser) this.browser.remember(t);
     if (t.frames) t.frames.detach();
     this.win.contentView.removeChildView(t.view);
     t.view.webContents.close();
@@ -174,18 +184,27 @@ class Tabs {
   navigate(id, input) {
     const t = this.tabs.get(id);
     if (!t || t.kind !== 'job') return;
-    let url = String(input || '').trim();
-    if (!/^https?:\/\//i.test(url)) url = /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url) ? 'https://' + url : 'https://duckduckgo.com/?q=' + encodeURIComponent(url);
+    const url = this.browser ? this.browser.resolve(input) : String(input || '');
+    if (!/^https?:\/\//i.test(url)) return;
+    t.failedUrl = null;
     t.view.webContents.loadURL(url).catch(() => {});
   }
+
+  stop() { const t = this.tabs.get(this.active); if (t) t.view.webContents.stop(); }
+  goTo(index) { const id = index === 'last' ? this.order[this.order.length - 1] : this.order[index]; if (id != null) this.activate(id); }
 
   shellState() {
     if (this.win.isDestroyed() || this.shell.webContents.isDestroyed()) return;
     const active = this.tabs.get(this.active);
+    const wc = active && active.view.webContents;
     this.shell.webContents.send('jb:shell-state', {
-      tabs: this.list(), active: this.active, panelOpen: this.panelOpen,
-      canBack: !!(active && active.view.webContents.navigationHistory.canGoBack()),
-      canForward: !!(active && active.view.webContents.navigationHistory.canGoForward())
+      tabs: this.list(), active: this.active, panelOpen: this.panelOpen, fullscreen: !!this.htmlFullscreen,
+      canBack: !!(wc && wc.navigationHistory.canGoBack()),
+      canForward: !!(wc && wc.navigationHistory.canGoForward()),
+      loading: !!(wc && wc.isLoading()),
+      bookmarked: !!(this.browser && wc && this.browser.isBookmarked(wc.getURL())),
+      bookmarks: this.browser ? this.browser.bookmarks().slice(0, 40) : [],
+      downloadsActive: this.browser ? this.browser.downloadsCount() : 0
     });
   }
 }

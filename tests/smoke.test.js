@@ -54,6 +54,17 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.strictEqual(c['mp-captcha.html:filled'], '');
   assert.strictEqual(c.submits, 0, 'Submit was never pressed');
 
+  // Side panel Fill, every page: page 1 filled and Next clicked; page 2
+  // filled, resume uploaded, stops on the required essay (AI offline);
+  // after the candidate writes it, Fill goes on to the last page and stops.
+  const pp = c.panelPages;
+  assert.strictEqual(pp.firstUrl, 'mp-step2.html', 'Fill clicked Next on page 1');
+  assert.deepStrictEqual(pp.page2, { auth: 'yes', file: 'resume.pdf' });
+  assert.match(pp.first, /AI step failed|need/);
+  assert.strictEqual(pp.secondUrl, 'mp-step3.html');
+  assert.match(pp.second, /last page: check everything, then press Submit yourself/i);
+  assert.strictEqual(c.submits, 0, 'Submit was never pressed');
+
   // Browser basics
   assert.deepStrictEqual(c.browser, {
     resolveSearch: true, resolveHost: true, suggest: ['mp-step1.html', 'mp-step2.html', 'mp-step3.html'],

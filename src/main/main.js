@@ -98,7 +98,7 @@ app.whenReady().then(async () => {
   const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT });
   store.onChanged.add((changes, areaName) => bus.emit('storage.onChanged', [changes, areaName]));
   worker = startWorker({ api, bus, store, extRoot: EXT, redirectBase: oauth.REDIRECT, offline: !!SMOKE || process.env.JOBBROWSER_OFFLINE === '1' });
-  runner = makeRunner({ tabs, store, worker, api, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
+  runner = makeRunner({ tabs, store, worker, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:apply-state', state); } });
 
   const activeTab = () => tabs.get(tabs.active);

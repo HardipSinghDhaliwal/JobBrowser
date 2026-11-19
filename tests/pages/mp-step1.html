@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Acme Corp - Apply (1 of 3)</title></head><body>
+<h1>Software Engineer — Acme Corp</h1><h2>Step 1 of 3: Contact</h2>
+<div><label for="fn">First name *</label><input id="fn" required></div>
+<div><label for="ln">Last name *</label><input id="ln" required></div>
+<div><label for="em">Email *</label><input id="em" type="email" required></div>
+<div><label for="ph">Phone</label><input id="ph" type="tel"></div>
+<p id="err" role="alert" hidden></p>
+<button type="button" id="next">Next</button>
+<script>
+document.getElementById('next').addEventListener('click', () => {
+  const missing = [...document.querySelectorAll('[required]')].filter(i => !i.value);
+  if (missing.length) { const e = document.getElementById('err'); e.hidden = false; e.textContent = 'Please complete all required fields.'; return; }
+  sessionStorage.setItem('step1', JSON.stringify({ fn: fn.value, ln: ln.value }));
+  location.href = 'mp-step2.html';
+});
+</script></body></html>

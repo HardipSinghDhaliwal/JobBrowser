@@ -11,7 +11,7 @@ const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const electron = require('electron');   // path to the binary when required from node
 
-test('app: side panel fills through the shared engine; job tabs have no bridge', { timeout: 240000 }, async () => {
+test('app: side panel Fill and multi-page Apply on test pages; never submits', { timeout: 300000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobbrowser-smoke-'));
   const out = await new Promise((resolve) => {
     let buf = '';
@@ -32,4 +32,23 @@ test('app: side panel fills through the shared engine; job tabs have no bridge',
   assert.match(c.conditionalStatus, /Still needs you: Have you ever worked here under a different manage/);
   assert.deepStrictEqual(c.adversarial, { cm: '', fn: 'Taylor Rivera', hp: '', hp2: '', ssn: '999-12-3456' });
   assert.deepStrictEqual(c.combobox, { c: 'United States', l: 'Fresno, California, United States', s: '' });
+
+  // Apply: page 1 filled, Next clicked; page 2 stops on the required essay
+  // the profile cannot answer (AI offline), after filling and uploading.
+  assert.strictEqual(c.apply1.url, 'mp-step2.html');
+  assert.strictEqual(c.apply1.status, 'review');
+  assert.deepStrictEqual(c.apply1Page, { auth: 'yes', file: 'Taylor_Rivera_Resume.pdf', spons: 'no', why: '' });
+  assert.deepStrictEqual(c.afterUndo, { auth: null, file: 0, spons: null }, 'Undo page restores the page');
+  // The candidate writes the essay, presses Continue: page 2 again, then the
+  // review page, where it stops before Submit and saves to the tracker.
+  assert.deepStrictEqual(c.apply2, { status: 'review', message: 'Last page: check every page, then submit it yourself.', url: 'mp-step3.html' });
+  assert.strictEqual(c.summary, '{"fn":"Taylor","ln":"Rivera"}\n{"file":"Taylor_Rivera_Resume.pdf"}');
+  assert.deepStrictEqual(c.tracker, [{ url: 'mp-step1.html', status: 'Saved', source: 'jobbrowser-apply' }]);
+  assert.strictEqual(c.final, 'done');
+  assert.ok(!c.steps.some(t => /Taylor|Rivera|555|example\.com|999/.test(t)), 'the step log carries no values');
+  assert.match(c['mp-login.html'], /Sign-in or account page/);
+  assert.strictEqual(c['mp-login.html:filled'], '|', 'nothing typed on a sign-in page');
+  assert.match(c['mp-captcha.html'], /CAPTCHA/);
+  assert.strictEqual(c['mp-captcha.html:filled'], '');
+  assert.strictEqual(c.submits, 0, 'Submit was never pressed');
 });

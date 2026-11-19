@@ -1,0 +1,173 @@
+// frames.js — every frame of one job tab, over the DevTools protocol.
+//
+// Why CDP and not webFrameMain.executeJavaScript: scripts here run in an
+// isolated world (the page's own JavaScript cannot see or change them, the
+// same guarantee chrome.scripting gives the extension), cross-origin iframes
+// (out-of-process: iCIMS, Workday embeds) are reached through their own
+// target sessions, and the same connection gives real input events and file
+// uploads.
+//
+//   const fm = new FrameManager(webContents)
+//   await fm.frames()                       → [{ frameId, parentFrameId, url }]
+//   await fm.evaluate(frameId, expression)  → value (isolated world, awaited)
+//   await fm.setFiles(frameId, expression, [paths])  file input chosen by expression
+//   await fm.click(x, y) / fm.insertText(text) / fm.key(key)   trusted input, top frame
+//
+// frameId 0 is the top document; others get small integers for the tab's life.
+
+const WORLD = 'jobbrowser-isolated';
+
+class FrameManager {
+  constructor(wc) {
+    this.wc = wc;
+    this.dbg = wc.debugger;
+    this.sessions = new Map();     // sessionId → { targetId, url }
+    this.ids = new Map();          // `${sessionId}|${cdpFrameId}` → int
+    this.byId = new Map();         // int → { sessionId, cdpFrameId }
+    this.contexts = new Map();     // int → executionContextId
+    this.next = 1;
+    this.ready = null;
+  }
+
+  async attach() {
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      if (!this.dbg.isAttached()) this.dbg.attach('1.3');
+      this.dbg.on('message', (_e, method, params, sessionId) => this.onEvent(method, params, sessionId));
+      this.dbg.on('detach', () => { this.ready = null; this.sessions.clear(); this.contexts.clear(); });
+      await this.send('Page.enable');
+      await this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    })();
+    return this.ready;
+  }
+
+  send(method, params = {}, sessionId) {
+    return sessionId ? this.dbg.sendCommand(method, params, sessionId) : this.dbg.sendCommand(method, params);
+  }
+
+  onEvent(method, params, sessionId) {
+    if (method === 'Target.attachedToTarget' && params.targetInfo && params.targetInfo.type === 'iframe') {
+      const sid = params.sessionId;
+      this.sessions.set(sid, { targetId: params.targetInfo.targetId, url: params.targetInfo.url });
+      this.send('Page.enable', {}, sid).catch(() => {});
+      this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid).catch(() => {});
+    } else if (method === 'Target.detachedFromTarget') {
+      this.sessions.delete(params.sessionId);
+    } else if (method === 'Page.frameNavigated' || method === 'Page.frameDetached') {
+      const fid = (params.frame && params.frame.id) || params.frameId;
+      const key = `${sessionId || ''}|${fid}`;
+      if (this.ids.has(key)) this.contexts.delete(this.ids.get(key));
+    }
+  }
+
+  idFor(sessionId, cdpFrameId, isTop) {
+    const key = `${sessionId || ''}|${cdpFrameId}`;
+    if (!this.ids.has(key)) {
+      const id = isTop ? 0 : this.next++;
+      this.ids.set(key, id);
+      this.byId.set(id, { sessionId: sessionId || '', cdpFrameId });
+    }
+    return this.ids.get(key);
+  }
+
+  async frames() {
+    await this.attach();
+    const out = [];
+    this._parents = new Map();
+    const walk = (node, sessionId, parent, isRoot) => {
+      const id = this.idFor(sessionId, node.frame.id, isRoot && !sessionId);
+      this._parents.set(id, parent < 0 ? null : parent);
+      out.push({ frameId: id, parentFrameId: parent, url: node.frame.url + (node.frame.urlFragment || ''), sessionId: sessionId || '' });
+      for (const c of node.childFrames || []) walk(c, sessionId, id, false);
+    };
+    const top = await this.send('Page.getFrameTree');
+    walk(top.frameTree, '', -1, true);
+    for (const sid of this.sessions.keys()) {
+      try {
+        const t = await this.send('Page.getFrameTree', {}, sid);
+        // An out-of-process iframe's root frame has the same CDP id as in its parent.
+        const parentEntry = out.find(f => this.byId.get(f.frameId).cdpFrameId === t.frameTree.frame.id);
+        if (parentEntry) {
+          this.ids.set(`${sid}|${t.frameTree.frame.id}`, parentEntry.frameId);
+          this.byId.set(parentEntry.frameId, { sessionId: sid, cdpFrameId: t.frameTree.frame.id });
+          parentEntry.url = t.frameTree.frame.url;
+          for (const c of t.frameTree.childFrames || []) walk(c, sid, parentEntry.frameId, false);
+        } else {
+          walk(t.frameTree, sid, 0, false);
+        }
+      } catch (_) { /* target went away */ }
+    }
+    return out.map(({ sessionId, ...f }) => f);
+  }
+
+  async contextFor(frameId) {
+    const ref = this.byId.get(frameId);
+    if (!ref) { await this.frames(); if (!this.byId.get(frameId)) throw new Error('no such frame: ' + frameId); }
+    const { sessionId, cdpFrameId } = this.byId.get(frameId);
+    let ctx = this.contexts.get(frameId);
+    if (ctx) {
+      try { await this.send('Runtime.evaluate', { expression: '1', contextId: ctx, returnByValue: true }, sessionId); return { ctx, sessionId }; }
+      catch (_) { this.contexts.delete(frameId); }
+    }
+    const r = await this.send('Page.createIsolatedWorld', { frameId: cdpFrameId, worldName: WORLD, grantUniveralAccess: false }, sessionId);
+    this.contexts.set(frameId, r.executionContextId);
+    return { ctx: r.executionContextId, sessionId };
+  }
+
+  async evaluate(frameId, expression) {
+    await this.attach();
+    const { ctx, sessionId } = await this.contextFor(frameId);
+    const r = await this.send('Runtime.evaluate', { expression, contextId: ctx, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId);
+    if (r.exceptionDetails) {
+      const d = r.exceptionDetails;
+      throw new Error(((d.exception && d.exception.description) || d.text || 'script error').split('\n')[0]);
+    }
+    return r.result ? r.result.value : undefined;
+  }
+
+  // The file input is the element `expression` returns in that frame.
+  async setFiles(frameId, expression, files) {
+    await this.attach();
+    const { ctx, sessionId } = await this.contextFor(frameId);
+    const r = await this.send('Runtime.evaluate', { expression, contextId: ctx, returnByValue: false }, sessionId);
+    if (!r.result || r.result.subtype !== 'node') throw new Error('no file input found');
+    await this.send('DOM.setFileInputFiles', { files, objectId: r.result.objectId }, sessionId);
+    await this.send('Runtime.releaseObject', { objectId: r.result.objectId }, sessionId).catch(() => {});
+    return true;
+  }
+
+  // ── trusted input (top-level viewport coordinates) ──
+  async click(x, y) {
+    await this.attach();
+    const base = { x, y, button: 'left', clickCount: 1 };
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await this.send('Input.dispatchMouseEvent', { ...base, type: 'mousePressed', buttons: 1 });
+    await this.send('Input.dispatchMouseEvent', { ...base, type: 'mouseReleased', buttons: 0 });
+  }
+  async insertText(text) { await this.attach(); await this.send('Input.insertText', { text }); }
+  async key(key) {
+    await this.attach();
+    const codes = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, Backspace: 8 };
+    const p = { key, code: key, windowsVirtualKeyCode: codes[key] || 0 };
+    await this.send('Input.dispatchKeyEvent', { ...p, type: 'rawKeyDown' });
+    await this.send('Input.dispatchKeyEvent', { ...p, type: 'keyUp' });
+  }
+
+  // Frame's offset inside the top viewport (for clicks in same-process iframes).
+  async offsetOf(frameId) {
+    if (frameId === 0) return { x: 0, y: 0 };
+    const ref = this.byId.get(frameId);
+    if (!ref || ref.sessionId) return null;      // out-of-process: no top-level coordinates
+    const { backendNodeId } = await this.send('DOM.getFrameOwner', { frameId: ref.cdpFrameId });
+    const { model } = await this.send('DOM.getBoxModel', { backendNodeId });
+    const q = model.content;
+    const parent = this.parentOf(frameId);
+    const po = parent == null ? { x: 0, y: 0 } : await this.offsetOf(parent);
+    return po && { x: po.x + q[0], y: po.y + q[1] };
+  }
+  parentOf(frameId) { return this._parents && this._parents.has(frameId) ? this._parents.get(frameId) : 0; }
+
+  detach() { try { if (this.dbg.isAttached()) this.dbg.detach(); } catch (_) {} }
+}
+
+module.exports = { FrameManager };

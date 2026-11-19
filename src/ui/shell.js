@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 let state = { tabs: [], active: null, panelOpen: true };
 let applyState = { status: 'idle', steps: [] };
 const LOG_H = 260;
+let sentLogH = -1;   // the toolbar tells main only when the log height changes
 
 function render() {
   const strip = $('tabstrip');
@@ -25,6 +26,7 @@ function render() {
   }
   const plus = document.createElement('button'); plus.id = 'newtab'; plus.textContent = '+'; plus.setAttribute('aria-label', 'New tab');
   plus.addEventListener('click', () => S.act('newTab'));
+  plus.title = 'New tab (⌘T)';
   strip.append(plus);
   const a = state.tabs.find(t => t.id === state.active);
   if (a && document.activeElement !== $('url')) $('url').value = a.url === 'about:blank' ? '' : (a.kind === 'ext' ? '' : a.url);
@@ -44,7 +46,8 @@ function renderApply() {
   $('applyStop').hidden = !(running || paused || review);
   const show = state.panelOpen && s !== 'idle';
   $('log').hidden = !show;
-  S.act('setLogHeight', show ? LOG_H : 0);
+  const h = show ? LOG_H : 0;
+  if (h !== sentLogH) { sentLogH = h; S.act('setLogHeight', h); }
   $('logStatus').textContent = applyState.message || '';
   const ol = $('steps');
   ol.textContent = '';
@@ -68,5 +71,6 @@ for (const id of ['applyStart', 'applyPause', 'applyResume', 'applyStop', 'apply
   $(id).addEventListener('click', () => S.act(id).catch((e) => { applyState = { ...applyState, message: e.message }; renderApply(); }));
 }
 S.onState((s) => { state = s; render(); });
+S.onFocusUrl(() => { const u = $('url'); u.focus(); u.select(); });
 S.onApply((s) => { applyState = s; renderApply(); });
 S.act('state').then((s) => { if (s) { applyState = s; renderApply(); } });

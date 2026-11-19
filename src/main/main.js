@@ -61,11 +61,6 @@ app.on('web-contents-created', (_e, wc) => {
 });
 
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' }, { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
-    { role: 'windowMenu' }
-  ]));
   if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure storage (Keychain) is not available.');
 
   const jobSession = session.fromPartition('persist:jobbrowser');
@@ -103,7 +98,7 @@ app.whenReady().then(async () => {
 
   const activeTab = () => tabs.get(tabs.active);
   const shellActions = {
-    newTab: (url) => tabs.create(typeof url === 'string' && /^https?:/.test(url) ? url : 'about:blank'),
+    newTab: (url) => (typeof url === 'string' && /^https?:/.test(url) ? tabs.create(url) : tabs.newTab()),
     closeTab: (id) => tabs.close(Number(id)),
     activate: (id) => tabs.activate(Number(id)),
     navigate: (p) => { if (p && Number.isInteger(p.id) && typeof p.url === 'string') tabs.navigate(p.id, p.url.slice(0, 4000)); },
@@ -123,6 +118,34 @@ app.whenReady().then(async () => {
     state: () => { tabs.shellState(); return runner.state(); }
   };
   wireIpc({ api, bus, tabs, extPages, shellActions });
+
+  // Browser shortcuts. Menu accelerators work whichever view has focus.
+  const tabWc = () => { const t = activeTab(); return t && t.view.webContents; };
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { label: 'File', submenu: [
+      { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => tabs.newTab() },
+      { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => tabs.focusAddress() },
+      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => { if (tabs.active != null) tabs.close(tabs.active); } }
+    ] },
+    { role: 'editMenu' },
+    { label: 'View', submenu: [
+      { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => shellActions.reload() },
+      { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => shellActions.back() },
+      { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => shellActions.forward() },
+      { type: 'separator' },
+      { label: 'Show/Hide Side Panel', accelerator: 'CmdOrCtrl+Shift+P', click: () => tabs.togglePanel() },
+      { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => tabs.cycle(1) },
+      { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => tabs.cycle(-1) },
+      { type: 'separator' },
+      { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => { const w = tabWc(); if (w) w.setZoomLevel(0); } },
+      { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => { const w = tabWc(); if (w) w.setZoomLevel(w.getZoomLevel() + 0.5); } },
+      { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => { const w = tabWc(); if (w) w.setZoomLevel(w.getZoomLevel() - 0.5); } },
+      { type: 'separator' },
+      { label: 'Developer Tools for This Page', accelerator: 'Alt+CmdOrCtrl+I', click: () => { const w = tabWc(); if (w) w.toggleDevTools(); } }
+    ] },
+    { role: 'windowMenu' }
+  ]));
   if (SMOKE) require('./smoke').run({ tabs, store, api, runner }).finally(() => app.quit());
   else tabs.create('about:blank');
 });

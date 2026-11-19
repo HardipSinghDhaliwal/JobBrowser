@@ -11,11 +11,11 @@
 // Tab ids are small integers, like Chrome's. Events go out through `emit`:
 //   tabs.onUpdated(id, change, tab) · tabs.onActivated({ tabId }) · tabs.onRemoved(id)
 
-const { BaseWindow, WebContentsView, shell } = require('electron');
+const { BaseWindow, WebContentsView, shell, screen } = require('electron');
 const { FrameManager } = require('./frames');
 
 const TOOLBAR_H = 84;
-const PANEL_W = 420;
+const PANEL_W = 400;
 
 class Tabs {
   constructor({ jobSession, extSession, preloadBridge, preloadShell, emit, onExtPage, onJobTab }) {
@@ -32,7 +32,10 @@ class Tabs {
     this.logHeight = 0;
     this.panelOpen = true;
 
-    this.win = new BaseWindow({ width: 1440, height: 920, minWidth: 900, minHeight: 600, title: 'JobBrowser' });
+    // Full size, tabs in the title bar (macOS traffic lights inset), like a browser.
+    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+    this.win = new BaseWindow({ width, height, minWidth: 900, minHeight: 600, title: 'JobBrowser', show: false,
+      titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } });
     this.shell = new WebContentsView({ webPreferences: { session: extSession, preload: preloadShell, sandbox: true, contextIsolation: true, nodeIntegration: false } });
     this.win.contentView.addChildView(this.shell);
     this.shell.webContents.loadURL('jb://app/shell.html');
@@ -42,6 +45,8 @@ class Tabs {
     onExtPage('panel', this.panel.webContents);
     this.win.on('resize', () => this.layout());
     this.layout();
+    this.win.maximize();
+    this.win.show();
   }
 
   bounds() {
@@ -63,8 +68,28 @@ class Tabs {
     this.shellState();
   }
 
-  setLogHeight(h) { this.logHeight = Math.max(0, Math.min(480, Math.round(Number(h) || 0))); this.layout(); }
+  setLogHeight(h) {
+    const v = Math.max(0, Math.min(480, Math.round(Number(h) || 0)));
+    if (v !== this.logHeight) { this.logHeight = v; this.layout(); }
+  }
   togglePanel() { this.panelOpen = !this.panelOpen; this.layout(); }
+
+  // A new blank tab with the cursor in the address bar.
+  newTab() {
+    const info = this.create('about:blank');
+    this.focusAddress();
+    return info;
+  }
+  focusAddress() {
+    if (this.shell.webContents.isDestroyed()) return;
+    this.shell.webContents.focus();
+    this.shell.webContents.send('jb:focus-url');
+  }
+  cycle(step) {
+    if (!this.order.length) return;
+    const i = this.order.indexOf(this.active);
+    this.activate(this.order[(i + step + this.order.length) % this.order.length]);
+  }
 
   info(t) {
     const wc = t.view.webContents;

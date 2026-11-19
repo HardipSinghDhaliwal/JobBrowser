@@ -2,9 +2,14 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
+const on = (ch) => (cb) => { ipcRenderer.on(ch, (_e, p) => cb(p)); };
 contextBridge.exposeInMainWorld('jbShell', {
   act: (action, payload) => ipcRenderer.invoke('jb:shell', { action: String(action), payload }),
-  onState: (cb) => { ipcRenderer.on('jb:shell-state', (_e, s) => cb(s)); },
-  onApply: (cb) => { ipcRenderer.on('jb:apply-state', (_e, s) => cb(s)); },
-  onFocusUrl: (cb) => { ipcRenderer.on('jb:focus-url', () => cb()); }
+  onState: on('jb:shell-state'),
+  onApply: on('jb:apply-state'),
+  onFocusUrl: on('jb:focus-url'),
+  onDownloads: on('jb:downloads'),
+  onFindOpen: on('jb:find-open'),
+  onFindNext: on('jb:find-next'),
+  onFindResult: on('jb:find-result')
 });

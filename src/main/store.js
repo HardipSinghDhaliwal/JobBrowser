@@ -55,8 +55,8 @@ class Area {
 }
 
 // crypto: { encrypt(string) → Promise<Buffer>, decrypt(Buffer) → Promise<string>, available() }
-async function openStore(dir, crypto) {
-  const file = path.join(dir, 'storage.bin');
+async function openStore(dir, crypto, name = 'storage.bin') {
+  const file = path.join(dir, name);
   let data = {};
   if (fs.existsSync(file)) {
     const raw = fs.readFileSync(file);

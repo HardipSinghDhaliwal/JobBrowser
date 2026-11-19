@@ -23,6 +23,7 @@ const { makeOAuth } = require('./oauth');
 const { makeOffscreen } = require('./offscreen');
 const { wireIpc } = require('./ipc');
 const { makeRunner } = require('./runner');
+const { makeBrowser } = require('./browser');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -33,7 +34,7 @@ const PRELOAD_SHELL = path.join(ROOT, 'src', 'preload', 'shell.js');
 // Smoke test (tests/smoke.test.js): a throwaway profile directory, no network
 // for the worker, scripted checks, then quit. Never in a packaged build.
 const SMOKE = !app.isPackaged && process.env.JOBBROWSER_SMOKE ? process.env.JOBBROWSER_SMOKE : null;
-if (SMOKE) app.setPath('userData', SMOKE);
+if (SMOKE) { app.setPath('userData', SMOKE); app.setPath('downloads', path.join(SMOKE, 'downloads')); }
 
 app.enableSandbox();
 registerPrivileged();
@@ -54,7 +55,7 @@ const safeCrypto = {
   decrypt: async (buf) => (await safeStorage.decryptStringAsync(buf)).result
 };
 
-let store = null, oauth = null;
+let store = null, oauth = null, browserData = null, browser = null;
 
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', (e) => e.preventDefault());
@@ -72,9 +73,12 @@ app.whenReady().then(async () => {
   extSession.on('will-download', (e) => e.preventDefault());
 
   store = await openStore(app.getPath('userData'), safeCrypto);
+  browserData = await openStore(app.getPath('userData'), safeCrypto, 'browser.bin');
   const bus = new Bus();
   oauth = makeOAuth();
   const extPages = new Map();   // webContents id → bus context id
+  let saveTimer = null;
+  const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => browser.saveSession(), 1000); };
   let worker = null, runner = null;
 
   const onExtPage = (id, wc) => {
@@ -86,9 +90,12 @@ app.whenReady().then(async () => {
   };
   const tabs = new Tabs({
     jobSession, extSession, preloadBridge: PRELOAD_BRIDGE, preloadShell: PRELOAD_SHELL, onExtPage,
-    emit: (name, args) => { bus.emit(name, args); if (worker) worker.tabEvent(name, args); },
+    emit: (name, args) => { bus.emit(name, args); if (worker) worker.tabEvent(name, args); if (browser) saveSoon(); },
     onJobTab: (t) => { if (runner) runner.watch(t); }
   });
+  browser = makeBrowser({ tabs, data: browserData, jobSession,
+    toShell: (ch, payload) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send(ch, payload); } });
+  tabs.browser = browser;
   const offscreen = makeOffscreen({ extSession, preloadBridge: PRELOAD_BRIDGE, onExtPage });
   const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT });
   store.onChanged.add((changes, areaName) => bus.emit('storage.onChanged', [changes, areaName]));
@@ -104,7 +111,16 @@ app.whenReady().then(async () => {
     navigate: (p) => { if (p && Number.isInteger(p.id) && typeof p.url === 'string') tabs.navigate(p.id, p.url.slice(0, 4000)); },
     back: () => { const t = activeTab(); if (t && t.view.webContents.navigationHistory.canGoBack()) t.view.webContents.navigationHistory.goBack(); },
     forward: () => { const t = activeTab(); if (t && t.view.webContents.navigationHistory.canGoForward()) t.view.webContents.navigationHistory.goForward(); },
-    reload: () => { const t = activeTab(); if (t) t.view.webContents.reload(); },
+    reload: () => { const t = activeTab(); if (!t) return; if (t.failedUrl) { const u = t.failedUrl; t.failedUrl = null; t.view.webContents.loadURL(u).catch(() => {}); } else t.view.webContents.reload(); },
+    stop: () => tabs.stop(),
+    suggest: (text) => browser.suggest(String(text || '').slice(0, 200)),
+    toggleBookmark: () => browser.toggleBookmark(activeTab()),
+    openUrl: (u) => { if (typeof u === 'string' && /^https?:/.test(u)) { const t = activeTab(); if (t && t.kind === 'job') tabs.navigate(t.id, u); else tabs.create(u); } },
+    openUrlNewTab: (u) => { if (typeof u === 'string' && /^https?:/.test(u)) tabs.create(u, { active: false }); },
+    bookmarkMenu: (u) => { if (typeof u === 'string') browser.bookmarkMenu(u); },
+    downloadsMenu: () => browser.downloadsMenu(),
+    find: (p) => browser.find(String((p && p.text) || '').slice(0, 500), { forward: !(p && p.back), next: !!(p && p.next) }),
+    stopFind: () => browser.stopFind(),
     togglePanel: () => tabs.togglePanel(),
     setLogHeight: (h) => tabs.setLogHeight(h),
     openSettings: () => tabs.create('jb://ext/options.html'),
@@ -120,15 +136,26 @@ app.whenReady().then(async () => {
   wireIpc({ api, bus, tabs, extPages, shellActions });
 
   // Browser shortcuts. Menu accelerators work whichever view has focus.
+  // The History and Bookmarks menus are rebuilt when either changes.
   const tabWc = () => { const t = activeTab(); return t && t.view.webContents; };
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
+  const toShell = (ch, p) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send(ch, p); };
+  const buildMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'appMenu' },
     { label: 'File', submenu: [
       { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => tabs.newTab() },
+      { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => browser.reopenClosed() },
       { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => tabs.focusAddress() },
-      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => { if (tabs.active != null) tabs.close(tabs.active); } }
+      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => { if (tabs.active != null) tabs.close(tabs.active); } },
+      { type: 'separator' },
+      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => { const w = tabWc(); if (w) w.print(); } }
     ] },
-    { role: 'editMenu' },
+    { label: 'Edit', submenu: [
+      { role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+      { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }, { type: 'separator' },
+      { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: () => toShell('jb:find-open') },
+      { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => toShell('jb:find-next', { back: false }) },
+      { label: 'Find Previous', accelerator: 'CmdOrCtrl+Shift+G', click: () => toShell('jb:find-next', { back: true }) }
+    ] },
     { label: 'View', submenu: [
       { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => shellActions.reload() },
       { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => shellActions.back() },
@@ -144,10 +171,28 @@ app.whenReady().then(async () => {
       { type: 'separator' },
       { label: 'Developer Tools for This Page', accelerator: 'Alt+CmdOrCtrl+I', click: () => { const w = tabWc(); if (w) w.toggleDevTools(); } }
     ] },
+    { label: 'History', submenu: [
+      { label: 'Back', click: () => shellActions.back() },
+      { label: 'Forward', click: () => shellActions.forward() },
+      { type: 'separator' }, ...browser.historyItems(), { type: 'separator' },
+      { label: 'Clear Browsing Data…', accelerator: 'CmdOrCtrl+Shift+Backspace', click: () => browser.clearBrowsingData() }
+    ] },
+    { label: 'Bookmarks', submenu: [
+      { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => browser.toggleBookmark(activeTab()) },
+      { type: 'separator' },
+      ...browser.bookmarks().slice(0, 30).map(b => ({ label: String(b.title).slice(0, 70), click: () => tabs.create(b.url) }))
+    ] },
+    { label: 'Tab', submenu: [
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ label: `Tab ${n}`, accelerator: `CmdOrCtrl+${n}`, click: () => tabs.goTo(n - 1) })),
+      { label: 'Last Tab', accelerator: 'CmdOrCtrl+9', click: () => tabs.goTo('last') }
+    ] },
     { role: 'windowMenu' }
   ]));
-  if (SMOKE) require('./smoke').run({ tabs, store, api, runner }).finally(() => app.quit());
-  else tabs.create('about:blank');
+  buildMenu();
+  let menuTimer = null;
+  browserData.onChanged.add(() => { clearTimeout(menuTimer); menuTimer = setTimeout(buildMenu, 400); });
+  if (SMOKE) require('./smoke').run({ tabs, store, api, runner, browser }).finally(() => app.quit());
+  else if (!browser.restoreSession()) tabs.create('about:blank');
 });
 
 app.on('second-instance', () => {});
@@ -158,5 +203,6 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   quitting = true;
   if (oauth) oauth.close();
-  store.close().finally(() => app.quit());
+  try { if (browser) browser.saveSession(); } catch (_) {}
+  Promise.all([store.close(), browserData ? browserData.close() : null]).finally(() => app.quit());
 });

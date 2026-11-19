@@ -53,4 +53,10 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.match(c['mp-captcha.html'], /CAPTCHA/);
   assert.strictEqual(c['mp-captcha.html:filled'], '');
   assert.strictEqual(c.submits, 0, 'Submit was never pressed');
+
+  // Browser basics
+  assert.deepStrictEqual(c.browser, {
+    resolveSearch: true, resolveHost: true, suggest: ['mp-step1.html', 'mp-step2.html', 'mp-step3.html'],
+    bookmarked: true, unbookmarked: true, findMatches: 1, reopened: true, errorPage: true, download: true, popupWindow: true
+  });
 });

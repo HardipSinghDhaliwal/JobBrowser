@@ -135,7 +135,12 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
   async function onePage(tab) {
     const host = makeHost(tab);
     let scan = await host.scan();
-    if (scan.signals.captcha) return set('review', 'CAPTCHA: solve it yourself, then press Continue.');
+    if (scan.signals.captcha) {
+      const lastPage = !scan.buttons.some(b => b.kind === 'next') && scan.buttons.some(b => b.kind === 'submit');
+      if (!lastPage) return set('review', 'CAPTCHA: solve it yourself, then press Continue.');
+      // On the last page the CAPTCHA sits next to Submit: fill the page first.
+      run.captchaOnLast = true;
+    }
     const withFrame = (frames) => frames.flatMap(fr => fr.fields.map(x => ({ ...x, frame: fr.frame })));
     const formFields = withFrame(await host.collect());
     if (scan.signals.password || (scan.buttons.some(b => b.kind === 'account') && formFields.length <= 4)) {
@@ -167,7 +172,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
     if (!next) {
       await saveToTracker(tab, `filled ${run.page} page${run.page > 1 ? 's' : ''} with JobBrowser Apply; submit pending`);
       run.final = true;
-      return set('review', submit ? 'Last page: check every page, then submit it yourself.' : 'No Next button here: finish this page yourself.');
+      return set('review', submit ? (run.captchaOnLast ? 'Last page: solve the CAPTCHA, check every page, then submit it yourself.' : 'Last page: check every page, then submit it yourself.') : 'No Next button here: finish this page yourself.');
     }
 
     const beforeIds = formFields.map(f => f.id).sort().join('|');

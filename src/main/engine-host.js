@@ -12,6 +12,8 @@ const fs = require('fs');
 const path = require('path');
 
 const TYPED = new Set(['text', 'email', 'tel', 'url', 'number', 'textarea']);
+// CAPTCHA widgets are never read or filled (their inner fields are not questions).
+const CAPTCHA_FRAME = /hcaptcha\.com|recaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha/i;
 const CLICKED = new Set(['radio', 'checkbox', 'yesno']);
 
 function makeEngineHost({ tab, coreRoot, worker, control, log }) {
@@ -55,7 +57,7 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
     async collect() {
       const out = [];
       for (const f of await fm.frames()) {
-        if (!/^(https?:|about:blank)/.test(f.url)) continue;
+        if (!/^(https?:|about:blank)/.test(f.url) || CAPTCHA_FRAME.test(f.url)) continue;
         try {
           await inject(f.frameId);
           const r = await fm.evaluate(f.frameId, 'JafPage.collect()');
@@ -76,6 +78,12 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
       return fm.evaluate(field.frame, `JafPage.apply(${q(id)}, ${q(value)}, ${q(hint || {})})`);
     },
     read: (field) => fm.evaluate(field.frame, `JafPage.read(${q(local(field.id))})`).catch(() => undefined),
+    async unlock() {
+      for (const f of await fm.frames()) {
+        if (!/^(https?:|about:blank)/.test(f.url) || CAPTCHA_FRAME.test(f.url)) continue;
+        try { await inject(f.frameId); await fm.evaluate(f.frameId, 'JafPage.unlockAgreements()'); } catch (_) {}
+      }
+    },
     peek: (field) => fm.evaluate(field.frame, `JafPage.peekOptions(${q(local(field.id))})`).catch(() => []),
     async ai(system, user) {
       const r = await worker.request({ type: 'JAF_AI', system, user });

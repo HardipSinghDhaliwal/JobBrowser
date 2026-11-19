@@ -69,7 +69,8 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
 
   function profile() {
     const all = store.local.get(null);
-    return { all, opts: { resumeSlot: worker.resumeSlot, resumeFacts: all.resumeFacts || '', answerBank: parseAnswerBank(all.answerBank) } };
+    return { all, opts: { resumeSlot: worker.resumeSlot, resumeFacts: all.resumeFacts || '', answerBank: parseAnswerBank(all.answerBank),
+      jobDescription: all.savedTailorDesc || run.postingText || '' } };
   }
 
   async function upload(tab, fields) {
@@ -122,7 +123,8 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
 
   function makeHost(tab) {
     return makeEngineHost({ tab, coreRoot, worker, control: () => ctl, log: (e) => {
-      if (e.type === 'filled') step(`✓ ${e.field || '(no label)'} ← ${e.source}${e.unconfirmed ? ' (typed; check it)' : ''}`, e.unconfirmed ? 'warn' : '');
+      if (e.type === 'filled') step(e.written ? `✍️ ${e.field || '(no label)'}: written for you from your resume (read it before submitting)`
+        : `✓ ${e.field || '(no label)'} ← ${e.source}${e.unconfirmed ? ' (typed; check it)' : ''}`, e.unconfirmed || e.written ? 'warn' : '');
       if (e.type === 'failed') step(`✗ ${e.field || '(no label)'}: ${e.reason}`, 'bad');
       if (e.type === 'ai-error') step(`AI step failed: ${e.message}`, 'bad');
     } });
@@ -139,6 +141,9 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
       return set('review', 'Sign-in or account page: sign in yourself (JobBrowser never creates accounts or enters passwords), then press Continue.');
     }
 
+    // The posting, for answers such as why this role: the grabbed one in
+    // Tailor, else the first page's own text.
+    if (run.page === 1 && !run.postingText) run.postingText = await tab.frames.evaluate(0, 'document.body ? document.body.innerText.slice(0, 6000) : ""').catch(() => '');
     step(`Page ${run.page}: filling`);
     const { all, opts } = profile();
     const rep = await JafFill.run(host, all, { ...opts, url: scan.url });

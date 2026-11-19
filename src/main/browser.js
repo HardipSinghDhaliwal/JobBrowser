@@ -16,7 +16,7 @@ const CLOSED_MAX = 25;
 const SEARCH = 'https://www.google.com/search?q=';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function makeBrowser({ tabs, data, jobSession, toShell }) {
+function makeBrowser({ tabs, data, jobSession, extSession, toShell }) {
   const d = data.local;
   const get = (k, def) => (d.get({ [k]: def }))[k];
   let closed = [];
@@ -94,7 +94,9 @@ function makeBrowser({ tabs, data, jobSession, toShell }) {
 
   // ── downloads ──────────────────────────────────────────────────────────
   const shellDownloads = () => toShell('jb:downloads', downloads.map(({ item, ...x }) => x));
-  jobSession.on('will-download', (_e, item) => {
+  // Job sites and the side panel (Compile & Download, .tex, .txt, cover
+  // letters …) both save to ~/Downloads.
+  const onDownload = (_e, item) => {
     const dir = app.getPath('downloads');
     const base = item.getFilename().replace(/[/\\:]/g, '_') || 'download';
     const ext = path.extname(base), stem = base.slice(0, base.length - ext.length);
@@ -106,7 +108,9 @@ function makeBrowser({ tabs, data, jobSession, toShell }) {
     item.on('updated', (_ev, state) => { rec.state = state; rec.received = item.getReceivedBytes(); shellDownloads(); });
     item.once('done', (_ev, state) => { rec.state = state; rec.received = item.getReceivedBytes(); delete rec.item; shellDownloads(); });
     shellDownloads();
-  });
+  };
+  jobSession.on('will-download', onDownload);
+  if (extSession) extSession.on('will-download', onDownload);
   function downloadsMenu() {
     const items = downloads.slice(0, 15).map(x => ({
       label: `${x.name} — ${x.state === 'completed' ? 'done' : x.state === 'progressing' ? Math.round((x.received / (x.total || 1)) * 100) + '%' : x.state}`,

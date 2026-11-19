@@ -26,7 +26,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 #url { width: 100%; height: 30px; border: 1px solid var(--line); border-radius: 15px; padding: 0 14px; background: var(--bg); color: var(--ink); font: inherit; }
 #url:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #apply { display: flex; gap: 6px; }
-#log { position: fixed; top: 84px; right: 0; width: 420px; bottom: auto; height: 260px; display: flex; flex-direction: column;
+#log { position: fixed; top: 84px; right: 0; width: 400px; bottom: auto; height: 260px; display: flex; flex-direction: column;
   background: var(--tab-on); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 #logHead { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--line); gap: 8px; }
 #logStatus { color: var(--muted); text-align: right; }

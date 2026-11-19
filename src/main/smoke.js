@@ -102,6 +102,17 @@ async function run({ tabs, store, runner }) {
     store.local.set(PROFILE);
     await loaded(tabs.panel.webContents);
     await sleep(800);
+    // The toolbar: idle means idle (no redraw loop), and + opens a tab.
+    let updates = 0;
+    const orig = tabs.shellState.bind(tabs);
+    tabs.shellState = () => { updates++; orig(); };
+    await sleep(1500);
+    out.checks.idleToolbarUpdates = updates;
+    tabs.shellState = orig;
+    const before = tabs.order.length;
+    await tabs.shell.webContents.executeJavaScript('document.getElementById("newtab").click(); true');
+    await sleep(600);
+    out.checks.plusOpensTab = tabs.order.length === before + 1;
     out.checks.panelBridge = await tabs.panel.webContents.executeJavaScript('typeof chrome.storage.local.get === "function" && !!document.getElementById("fillBtn")');
 
     const c = await fillOn(tabs, base + 'conditional.html');

@@ -27,6 +27,8 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.ok(r.ok, r.error);
   const c = r.checks;
   assert.strictEqual(c.panelBridge, true, 'the extension panel has its chrome object');
+  assert.ok(c.idleToolbarUpdates <= 2, `toolbar redraws while idle: ${c.idleToolbarUpdates}`);
+  assert.strictEqual(c.plusOpensTab, true, 'the + button opens a tab');
   assert.strictEqual(c.jobTabHasNoBridge, true, 'job sites get no bridge, no chrome.*, no node');
   assert.deepStrictEqual(c.conditional, { a18: 'Yes', city: 'Fresno', ex: 'Taylor', fn: 'Taylor', mgr: null, ph: '555-010-0199' });
   assert.match(c.conditionalStatus, /Still needs you: Have you ever worked here under a different manage/);

@@ -1,0 +1,168 @@
+// tabs.js — the window: toolbar, job tabs, and the docked side panel.
+//
+// One BaseWindow holds WebContentsViews:
+//   shell   the toolbar and the Apply step log (src/ui/shell.html), full size,
+//           underneath everything; draws the chrome around the other views
+//   tabs    one per job site tab, in the 'persist:jobbrowser' session:
+//           sandboxed, context-isolated, no preload, no bridge of any kind
+//   panel   the extension's side panel (jb://ext/popup.html) on the right
+//   ext     extension pages opened as tabs (Settings, tracker), with the bridge
+//
+// Tab ids are small integers, like Chrome's. Events go out through `emit`:
+//   tabs.onUpdated(id, change, tab) · tabs.onActivated({ tabId }) · tabs.onRemoved(id)
+
+const { BaseWindow, WebContentsView, shell } = require('electron');
+const { FrameManager } = require('./frames');
+
+const TOOLBAR_H = 84;
+const PANEL_W = 420;
+
+class Tabs {
+  constructor({ jobSession, extSession, preloadBridge, preloadShell, emit, onExtPage, onJobTab }) {
+    this.jobSession = jobSession;
+    this.extSession = extSession;
+    this.preloadBridge = preloadBridge;
+    this.emit = emit;
+    this.onExtPage = onExtPage;
+    this.onJobTab = onJobTab || (() => {});
+    this.tabs = new Map();        // id → { id, view, kind: 'job'|'ext', frames? }
+    this.order = [];
+    this.active = null;
+    this.next = 1;
+    this.logHeight = 0;
+    this.panelOpen = true;
+
+    this.win = new BaseWindow({ width: 1440, height: 920, minWidth: 900, minHeight: 600, title: 'JobBrowser' });
+    this.shell = new WebContentsView({ webPreferences: { session: extSession, preload: preloadShell, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    this.win.contentView.addChildView(this.shell);
+    this.shell.webContents.loadURL('jb://app/shell.html');
+    this.panel = new WebContentsView({ webPreferences: { session: extSession, preload: preloadBridge, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    this.win.contentView.addChildView(this.panel);
+    this.panel.webContents.loadURL('jb://ext/popup.html');
+    onExtPage('panel', this.panel.webContents);
+    this.win.on('resize', () => this.layout());
+    this.layout();
+  }
+
+  bounds() {
+    const [w, h] = this.win.getContentSize();
+    const pw = this.panelOpen ? PANEL_W : 0;
+    return {
+      shell: { x: 0, y: 0, width: w, height: h },
+      tab: { x: 0, y: TOOLBAR_H, width: w - pw, height: h - TOOLBAR_H },
+      panel: { x: w - pw, y: TOOLBAR_H + this.logHeight, width: pw, height: Math.max(0, h - TOOLBAR_H - this.logHeight) }
+    };
+  }
+
+  layout() {
+    if (this.win.isDestroyed()) return;
+    const b = this.bounds();
+    this.shell.setBounds(b.shell);
+    this.panel.setBounds(b.panel);
+    for (const t of this.tabs.values()) t.view.setBounds(t.id === this.active ? b.tab : { x: 0, y: 0, width: 0, height: 0 });
+    this.shellState();
+  }
+
+  setLogHeight(h) { this.logHeight = Math.max(0, Math.min(480, Math.round(Number(h) || 0))); this.layout(); }
+  togglePanel() { this.panelOpen = !this.panelOpen; this.layout(); }
+
+  info(t) {
+    const wc = t.view.webContents;
+    return { id: t.id, windowId: 1, index: this.order.indexOf(t.id), active: t.id === this.active, url: wc.getURL(),
+      title: wc.getTitle(), status: wc.isLoading() ? 'loading' : 'complete', kind: t.kind };
+  }
+
+  create(url, { active = true } = {}) {
+    const ext = /^jb:\/\/ext\//.test(url);
+    if (!ext && !/^https?:\/\//i.test(url) && url !== 'about:blank') throw new Error('only http(s) pages open in tabs');
+    const id = this.next++;
+    const view = new WebContentsView({ webPreferences: ext
+      ? { session: this.extSession, preload: this.preloadBridge, sandbox: true, contextIsolation: true, nodeIntegration: false }
+      : { session: this.jobSession, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
+    const t = { id, view, kind: ext ? 'ext' : 'job' };
+    if (!ext) t.frames = new FrameManager(view.webContents);
+    this.tabs.set(id, t);
+    this.order.push(id);
+    this.win.contentView.addChildView(view, this.win.contentView.children.indexOf(this.panel));
+    const wc = view.webContents;
+    if (ext) this.onExtPage('tab:' + id, wc); else this.guardJobTab(t);
+    const changed = (change) => { this.emit('tabs.onUpdated', [id, change, this.info(t)]); this.shellState(); };
+    wc.on('did-start-loading', () => changed({ status: 'loading' }));
+    wc.on('did-stop-loading', () => changed({ status: 'complete' }));
+    wc.on('page-title-updated', () => changed({ title: wc.getTitle() }));
+    wc.on('did-navigate', (_e, u) => changed({ url: u }));
+    wc.on('did-navigate-in-page', (_e, u) => changed({ url: u }));
+    wc.loadURL(url).catch(() => {});
+    if (active || !this.active) this.activate(id);
+    return this.info(t);
+  }
+
+  // Job tabs: new windows become tabs, navigation stays on the web.
+  guardJobTab(t) {
+    const wc = t.view.webContents;
+    wc.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) setImmediate(() => this.create(url, { active: true }));
+      return { action: 'deny' };
+    });
+    wc.on('will-navigate', (e, url) => {
+      if (/^https?:\/\//i.test(url) || url === 'about:blank') return;
+      e.preventDefault();
+      if (/^mailto:/i.test(url)) shell.openExternal(url);   // a mail link: the system mail app
+    });
+    wc.on('will-attach-webview', (e) => e.preventDefault());
+    t.frames.attach().catch((e) => console.error('[tabs] debugger attach failed:', e.message));
+    this.onJobTab(t);
+  }
+
+  activate(id) {
+    if (!this.tabs.has(id)) return;
+    this.active = id;
+    this.layout();
+    this.emit('tabs.onActivated', [{ tabId: id, windowId: 1 }]);
+  }
+
+  close(id) {
+    const t = this.tabs.get(id);
+    if (!t) return;
+    if (t.frames) t.frames.detach();
+    this.win.contentView.removeChildView(t.view);
+    t.view.webContents.close();
+    this.tabs.delete(id);
+    this.order = this.order.filter(x => x !== id);
+    this.emit('tabs.onRemoved', [id, { windowId: 1, isWindowClosing: false }]);
+    if (this.active === id) this.active = null;
+    if (!this.active && this.order.length) this.activate(this.order[this.order.length - 1]);
+    else this.layout();
+  }
+
+  // The tab the side panel works on: the active job tab, else the last one.
+  activeJob() {
+    const t = this.tabs.get(this.active);
+    if (t && t.kind === 'job') return t;
+    for (let i = this.order.length - 1; i >= 0; i--) { const x = this.tabs.get(this.order[i]); if (x.kind === 'job') return x; }
+    return null;
+  }
+
+  get(id) { return this.tabs.get(id) || null; }
+  list() { return this.order.map(id => this.info(this.tabs.get(id))); }
+
+  navigate(id, input) {
+    const t = this.tabs.get(id);
+    if (!t || t.kind !== 'job') return;
+    let url = String(input || '').trim();
+    if (!/^https?:\/\//i.test(url)) url = /^[\w-]+(\.[\w-]+)+(\/|$)/.test(url) ? 'https://' + url : 'https://duckduckgo.com/?q=' + encodeURIComponent(url);
+    t.view.webContents.loadURL(url).catch(() => {});
+  }
+
+  shellState() {
+    if (this.win.isDestroyed() || this.shell.webContents.isDestroyed()) return;
+    const active = this.tabs.get(this.active);
+    this.shell.webContents.send('jb:shell-state', {
+      tabs: this.list(), active: this.active, panelOpen: this.panelOpen,
+      canBack: !!(active && active.view.webContents.navigationHistory.canGoBack()),
+      canForward: !!(active && active.view.webContents.navigationHistory.canGoForward())
+    });
+  }
+}
+
+module.exports = { Tabs, TOOLBAR_H, PANEL_W };

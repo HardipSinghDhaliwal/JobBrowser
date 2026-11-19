@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><title>combobox</title></head><body>
+<!-- ARIA comboboxes whose options appear only after typing. -->
+<div class="field"><label for="country">Country</label>
+  <input id="country" role="combobox" aria-autocomplete="list" aria-controls="lb-country" aria-expanded="false">
+  <ul id="lb-country" role="listbox" hidden></ul></div>
+<div class="field"><label for="school">School</label>
+  <input id="school" role="combobox" aria-autocomplete="list" aria-controls="lb-school">
+  <ul id="lb-school" role="listbox" hidden></ul></div>
+<div class="field"><label for="loc">Location</label>
+  <input id="loc" role="combobox" aria-autocomplete="list" aria-controls="lb-loc">
+  <ul id="lb-loc" role="listbox" hidden></ul></div>
+<!-- A different widget's list, already open: must never supply an option. -->
+<ul role="listbox" aria-label="Phone country"><li role="option">Afghanistan +93</li><li role="option">Bachelor's Degree (wrong list)</li></ul>
+<!-- A combobox whose menu is created on demand, without aria-controls. -->
+<div class="field"><label for="deg">Degree</label><input id="deg" role="combobox" aria-autocomplete="list"></div>
+<script>
+document.getElementById('deg').addEventListener('input', () => {
+  let m = document.getElementById('deg-menu');
+  if (!m) { m = document.createElement('div'); m.id = 'deg-menu'; document.body.appendChild(m); }
+  m.innerHTML = ['Associate Degree', "Bachelor's Degree", "Master's Degree"].map(x => '<div role="option">' + x + '</div>').join('');
+  m.querySelectorAll('[role=option]').forEach(o => o.addEventListener('click', () => { deg.value = o.textContent; m.remove(); }));
+});
+
+const DATA = {
+  country: ['Afghanistan', 'Albania', 'United States', 'United States Minor Outlying Islands', 'Uruguay'],
+  school: ['Abilene Christian University', 'Arizona State University'],
+  loc: ['Fresno, California, United States', 'Fresno, Texas, United States', 'Fresno County, California, United States']
+};
+for (const key of Object.keys(DATA)) {
+  const inp = document.getElementById(key), lb = document.getElementById('lb-' + key);
+  const render = () => {
+    const q = inp.value.toLowerCase();
+    // like real widgets: shows the whole list for an unmatched query too
+    const items = DATA[key].filter(x => x.toLowerCase().includes(q));
+    const list = items.length ? items : DATA[key];
+    lb.innerHTML = list.map(x => '<li role="option">' + x + '</li>').join('');
+    lb.hidden = false;
+    lb.querySelectorAll('li').forEach(li => li.addEventListener('click', () => { inp.value = li.textContent; lb.hidden = true; }));
+  };
+  inp.addEventListener('input', render);
+  inp.addEventListener('focus', render);
+}
+</script></body></html>

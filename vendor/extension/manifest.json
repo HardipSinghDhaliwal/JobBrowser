@@ -1,0 +1,71 @@
+{
+  "manifest_version": 3,
+  "name": "AI Job Application Filler",
+  "version": "1.59.0",
+  "description": "Auto-fill job applications and send email applications using AI.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "unlimitedStorage",
+    "identity",
+    "tabs",
+    "alarms",
+    "offscreen",
+    "webNavigation",
+    "sidePanel"
+  ],
+  "optional_permissions": [
+    "debugger",
+    "clipboardRead"
+  ],
+  "host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.groq.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.cerebras.ai/*",
+    "https://openrouter.ai/*",
+    "https://api.deepseek.com/*",
+    "https://gmail.googleapis.com/*",
+    "https://www.googleapis.com/*",
+    "https://texlive.net/*",
+    "https://latexonline.cc/*",
+    "https://*.supabase.co/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.linkedin.com/*",
+        "https://*.indeed.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "minimum_chrome_version": "114",
+  "side_panel": {
+    "default_path": "popup.html"
+  }
+}

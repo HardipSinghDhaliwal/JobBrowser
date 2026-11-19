@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JobBrowser</title>
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+  <header id="bar">
+    <div id="tabstrip" role="tablist" aria-label="Tabs"></div>
+    <div id="toolbar">
+      <button id="back" title="Back" aria-label="Back">‹</button>
+      <button id="forward" title="Forward" aria-label="Forward">›</button>
+      <button id="reload" title="Reload" aria-label="Reload">↻</button>
+      <form id="addr"><input id="url" spellcheck="false" autocomplete="off" placeholder="Search or enter a job site address" aria-label="Address"></form>
+      <div id="apply" aria-live="polite">
+        <button id="applyStart" class="primary" title="Fill this application page by page and stop before submitting">Apply</button>
+        <button id="applyPause" hidden>Pause</button>
+        <button id="applyResume" hidden>Resume</button>
+        <button id="applyNext" hidden title="I have checked this page: go on">Continue</button>
+        <button id="applyUndo" hidden title="Put this page's fields back as they were">Undo page</button>
+        <button id="applyStop" hidden>Stop</button>
+      </div>
+      <button id="tracker" title="Application tracker">Tracker</button>
+      <button id="settings" title="Settings">Settings</button>
+      <button id="panel" title="Show or hide the side panel" aria-pressed="true">Panel</button>
+    </div>
+  </header>
+  <section id="log" hidden aria-label="Apply step log">
+    <div id="logHead"><strong id="logTitle">Apply</strong><span id="logStatus"></span></div>
+    <ol id="steps"></ol>
+  </section>
+  <script src="shell.js"></script>
+</body>
+</html>

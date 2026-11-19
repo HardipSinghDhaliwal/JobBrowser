@@ -1,0 +1,20 @@
+{
+  "name": "jobbrowser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JobBrowser: a desktop browser for job applications, with the AI Job Application Filler panel built in.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "lint": "eslint .",
+    "check": "node scripts/sync.js --verify",
+    "sync": "node scripts/sync.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "electron": "45.2.3",
+    "eslint": "10.14.0",
+    "globals": "17.14.0"
+  }
+}

@@ -86,7 +86,7 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
     // for the runner
     async restore(field, before) { return fm.evaluate(field.frame, `JafPage.restore(${q(local(field.id))}, ${q(before)})`); },
     async scan() {
-      const out = { buttons: [], signals: { captcha: false, password: false, signature: false, errors: [] }, url: '' };
+      const out = { buttons: [], signals: { captcha: false, password: false, signature: false, signaturePad: false, errors: [] }, url: '' };
       for (const f of await fm.frames()) {
         if (!/^(https?:|about:blank)/.test(f.url)) continue;
         try {
@@ -94,7 +94,7 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
           const s = await fm.evaluate(f.frameId, 'JafPage.scan()');
           if (f.frameId === 0) out.url = s.url;
           out.buttons.push(...s.buttons.map(b => ({ ...b, frame: f.frameId })));
-          for (const k of ['captcha', 'password', 'signature']) out.signals[k] = out.signals[k] || s.signals[k];
+          for (const k of ['captcha', 'password', 'signature', 'signaturePad']) out.signals[k] = out.signals[k] || s.signals[k];
           out.signals.errors.push(...s.signals.errors);
         } catch (_) {}
       }

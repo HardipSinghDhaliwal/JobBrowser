@@ -70,7 +70,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
   function profile() {
     const all = store.local.get(null);
     return { all, opts: { resumeSlot: worker.resumeSlot, resumeFacts: all.resumeFacts || '', answerBank: parseAnswerBank(all.answerBank),
-      jobDescription: all.savedTailorDesc || run.postingText || '' } };
+      jobDescription: all.savedTailorDesc || run.postingText || '', autoAgree: all.autoAgree === true } };
   }
 
   async function upload(tab, fields) {
@@ -99,7 +99,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
     const id = resume.id.slice(resume.id.indexOf('::') + 2);
     await tab.frames.setFiles(resume.frame, `JafPage._u.deepAll(document, '[data-jaf-id]').find(e => e.getAttribute('data-jaf-id') === ${JSON.stringify(id)})`, [file]);
     run.uploads.push(resume);
-    step(`✓ ${resume.label || 'Resume'} ← ${which}`, 'good');
+    step(`${resume.label || 'Resume'} ← ${which}`, 'good');
     await sleep(PACE);
   }
 
@@ -123,7 +123,8 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
 
   function makeHost(tab) {
     return makeEngineHost({ tab, coreRoot, worker, control: () => ctl, log: (e) => {
-      if (e.type === 'filled') step(e.written ? `✍️ ${e.field || '(no label)'}: written for you from your resume (read it before submitting)`
+      if (e.type === 'filled' && e.agreed) return step(`Agreed for you: ${e.field || '(no label)'}`, 'warn');
+      if (e.type === 'filled') step(e.written ? `${e.field || '(no label)'}: written for you from your resume (read it before submitting)`
         : `✓ ${e.field || '(no label)'} ← ${e.source}${e.unconfirmed ? ' (typed; check it)' : ''}`, e.unconfirmed || e.written ? 'warn' : '');
       if (e.type === 'failed') step(`✗ ${e.field || '(no label)'}: ${e.reason}`, 'bad');
       if (e.type === 'ai-error') step(`AI step failed: ${e.message}`, 'bad');
@@ -154,8 +155,9 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
 
     scan = await host.scan();
     const blockers = [...rep.failed.filter(f => f.required), ...rep.needsYou.filter(n => n.required || /low confidence/.test(n.reason))];
-    if (scan.signals.signature || rep.needsYou.some(n => /attestation|signature/.test(n.reason))) {
-      return set('review', 'A signature or attestation is on this page: yours to give. Then press Continue.');
+    if (scan.signals.signaturePad) return set('review', 'This page needs a signature drawn by hand: sign it, then press Continue.');
+    if ((scan.signals.signature && !opts.autoAgree) || rep.needsYou.some(n => /attestation|signature/.test(n.reason))) {
+      return set('review', 'A signature or attestation is on this page: yours to give (or turn on "Agree & sign for me"). Then press Continue.');
     }
     if (rep.aiError) return set('review', 'The AI step failed; profile answers are filled. Fix the rest or press Continue to retry this page.');
     if (blockers.length) return set('review', `${blockers.length} field${blockers.length > 1 ? 's' : ''} on this page need you (marked * above). Fill them, then press Continue.`);

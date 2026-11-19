@@ -147,6 +147,31 @@ async function browserChecks(tabs, browser, base, out) {
   out.checks.browser = c;
 }
 
+// The side panel's Fill on a multi-page form: walks pages, stops for what
+// only the candidate can answer, picks up again, never submits.
+async function panelPagesChecks(tabs, store, base, out) {
+  const c = {};
+  store.local.set({ resumeSource: 'pdf', fillAllPages: true });
+  const tab = tabs.get(tabs.create(base + 'mp-step1.html').id);
+  await loaded(tab.view.webContents);
+  await sleep(500);
+  const panel = tabs.panel.webContents;
+  const press = () => panel.executeJavaScript('document.getElementById("status").textContent = ""; document.getElementById("fillBtn").click(); true');
+  const settled = () => until(async () => {
+    const t = await panel.executeJavaScript('document.getElementById("fillBtn").textContent + "|" + document.getElementById("status").textContent');
+    return /^Fill This Application\|./.test(t) ? t.split('|')[1] : null;
+  }, 90000, 400);
+  await press();
+  c.first = await settled();
+  c.firstUrl = tab.view.webContents.getURL().replace(base, '');
+  c.page2 = await tab.frames.evaluate(0, `({ auth: (document.querySelector('[name=auth]:checked') || {}).value || null, file: cv.files[0] ? cv.files[0].name : null })`);
+  await tab.frames.evaluate(0, `why.value = 'Because I use Acme every day.'; true`);
+  await press();
+  c.second = await settled();
+  c.secondUrl = tab.view.webContents.getURL().replace(base, '');
+  out.checks.panelPages = c;
+}
+
 async function run({ tabs, store, runner, browser }) {
   const out = { ok: false, checks: {} };
   const server = await serve();
@@ -182,6 +207,7 @@ async function run({ tabs, store, runner, browser }) {
     out.checks.combobox = await k.tab.frames.evaluate(0, '({ c: country.value, s: school.value, l: loc.value })');
     if (process.env.JOBBROWSER_SMOKE_APPLY !== '0') await applyChecks(tabs, store, runner, base, out);
     await browserChecks(tabs, browser, base, out);
+    await panelPagesChecks(tabs, store, base, out);
     if (process.env.JOBBROWSER_SMOKE_SHOTS) {   // pictures of the extension pages, for a person to look at
       const dir = process.env.JOBBROWSER_SMOKE_SHOTS;
       const shoot = async (wc, name) => { await sleep(1200); const img = await wc.capturePage(); fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG()); };

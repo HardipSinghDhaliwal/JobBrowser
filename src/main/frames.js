@@ -9,7 +9,7 @@
 //
 //   const fm = new FrameManager(webContents)
 //   await fm.frames()                       → [{ frameId, parentFrameId, url }]
-//   await fm.evaluate(frameId, expression)  → value (isolated world, awaited)
+//   await fm.evaluate(frameId, expression, { gesture })  → value (isolated world, awaited)
 //   await fm.setFiles(frameId, expression, [paths])  file input chosen by expression
 //   await fm.click(x, y) / fm.insertText(text) / fm.key(key)   trusted input, top frame
 //
@@ -114,10 +114,12 @@ class FrameManager {
     return { ctx: r.executionContextId, sessionId };
   }
 
-  async evaluate(frameId, expression) {
+  // gesture: false runs it the way chrome.scripting does, with no user
+  // activation, so a page that asks for its file picker gets none.
+  async evaluate(frameId, expression, { gesture = true } = {}) {
     await this.attach();
     const { ctx, sessionId } = await this.contextFor(frameId);
-    const r = await this.send('Runtime.evaluate', { expression, contextId: ctx, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId);
+    const r = await this.send('Runtime.evaluate', { expression, contextId: ctx, awaitPromise: true, returnByValue: true, userGesture: gesture }, sessionId);
     if (r.exceptionDetails) {
       const d = r.exceptionDetails;
       throw new Error(((d.exception && d.exception.description) || d.text || 'script error').split('\n')[0]);

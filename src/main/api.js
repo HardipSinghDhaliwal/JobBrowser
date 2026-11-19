@@ -46,7 +46,7 @@ function makeApi({ store, tabs, bus, oauth, offscreen, extRoot }) {
     else expr = `(${details.func})(...${JSON.stringify(details.args || [])})`;
     const out = [];
     for (const frameId of ids) {
-      try { out.push({ frameId, documentId: String(frameId), result: await t.frames.evaluate(frameId, expr) }); }
+      try { out.push({ frameId, documentId: String(frameId), result: await t.frames.evaluate(frameId, expr, { gesture: false }) }); }
       catch (e) { if (Array.isArray(target.frameIds) && ids.length === 1) throw e; }
     }
     return out;
@@ -74,7 +74,7 @@ function makeApi({ store, tabs, bus, oauth, offscreen, extRoot }) {
     },
     'tabs.remove': (ids) => { [].concat(ids).forEach(id => tabs.close(id)); },
     'tabs.reload': (id) => { const t = jobTab(id); t.view.webContents.reload(); },
-    'tabs.sendMessage': () => { throw new Error('Easy Apply runs as Apply (multi-page) in JobBrowser: use the Apply button in the toolbar.'); },
+    'tabs.sendMessage': () => { throw new Error('Pages do not take messages in JobBrowser.'); },
 
     'scripting.executeScript': executeScript,
     'webNavigation.getAllFrames': async ({ tabId } = {}) => jobTab(tabId).frames.frames(),

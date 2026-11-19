@@ -1,6 +1,6 @@
 {
  "source": "/Users/hardipdhaliwal/Desktop/jaf-core/src",
- "commit": "0a98869c0e16566722f11b4702628ade073df9db",
+ "commit": "51009318c0744d06d76388083606689051f17f7e",
  "files": {
   "ai.js": "ea7e0a8763c8260be1987fd23c2dd9c4884101f185bc6bee1b0df8ab73bb75e3",
   "facts.js": "350999348bb6fe3ff4f36df11cae16e611721a670fcb571b3d8cc93983bea6b6",
@@ -8,7 +8,7 @@
   "index.js": "22093ac76f56c05c048e7a8ae65183223e0ff7ffebe2860f76a258f74a6f8957",
   "match.js": "119b2dff6b622d6d6da8a5bd337d25b60ca48287db386ed7eb398d7c111025e1",
   "page-apply.js": "f32e9be74d769000f4ae2966b97204c071d8704a1e97325ab5d7547d47e081b5",
-  "page-collect.js": "3a027e27c4d94804d5e6c3e2d6aca3d117ac39077e42bda83c81e66c37fa23dc",
+  "page-collect.js": "092d8b89d8c47f5b6ca101172e0531210e84e5b29d3729bedc06dc21f49328fe",
   "plan.js": "fca60853b27bbee433e32199cb0fa38969e724e437cfe6fd95e5c0741a12657d",
   "rules.js": "8a601f56ca1593d680773a1b1163cf4852960a3e3313415bee1df96cabf9a269"
  }

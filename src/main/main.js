@@ -69,8 +69,6 @@ app.whenReady().then(async () => {
   lockDown(jobSession);
   lockDown(extSession);
   serveOn(extSession, { extRoot: EXT, uiRoot: UI });
-  // Extension pages stay on jb://; links out of them open as job tabs.
-  extSession.on('will-download', (e) => e.preventDefault());
 
   store = await openStore(app.getPath('userData'), safeCrypto);
   browserData = await openStore(app.getPath('userData'), safeCrypto, 'browser.bin');
@@ -93,7 +91,7 @@ app.whenReady().then(async () => {
     emit: (name, args) => { bus.emit(name, args); if (worker) worker.tabEvent(name, args); if (browser) saveSoon(); },
     onJobTab: (t) => { if (runner) runner.watch(t); }
   });
-  browser = makeBrowser({ tabs, data: browserData, jobSession,
+  browser = makeBrowser({ tabs, data: browserData, jobSession, extSession,
     toShell: (ch, payload) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send(ch, payload); } });
   tabs.browser = browser;
   const offscreen = makeOffscreen({ extSession, preloadBridge: PRELOAD_BRIDGE, onExtPage });

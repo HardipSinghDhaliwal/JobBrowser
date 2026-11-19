@@ -131,6 +131,10 @@ async function browserChecks(tabs, browser, base, out) {
   d.view.webContents.downloadURL(base + 'file.txt');
   const file = path.join(app.getPath('downloads'), 'notes.txt');
   c.download = !!(await until(async () => (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === 'hello') || null, 10000));
+  // the side panel's downloads (Compile & Download uses downloadBase64)
+  await tabs.panel.webContents.executeJavaScript(`downloadBase64(${JSON.stringify(Buffer.from('%PDF-1.4 test').toString('base64'))}, 'Panel_Test.pdf', 'application/pdf'); true`);
+  const pf = path.join(app.getPath('downloads'), 'Panel_Test.pdf');
+  c.panelDownload = !!(await until(async () => fs.existsSync(pf) || null, 10000));
   // a sign-in style popup is a real window; plain links become tabs
   const p = tabs.get(tabs.create(base + 'popup.html').id);
   await loaded(p.view.webContents);
@@ -178,6 +182,19 @@ async function run({ tabs, store, runner, browser }) {
     out.checks.combobox = await k.tab.frames.evaluate(0, '({ c: country.value, s: school.value, l: loc.value })');
     if (process.env.JOBBROWSER_SMOKE_APPLY !== '0') await applyChecks(tabs, store, runner, base, out);
     await browserChecks(tabs, browser, base, out);
+    if (process.env.JOBBROWSER_SMOKE_SHOTS) {   // pictures of the extension pages, for a person to look at
+      const dir = process.env.JOBBROWSER_SMOKE_SHOTS;
+      const shoot = async (wc, name) => { await sleep(1200); const img = await wc.capturePage(); fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG()); };
+      await tabs.panel.webContents.executeJavaScript('document.getElementById("status").textContent=""; document.getElementById("status").className=""; true');
+      await shoot(tabs.panel.webContents, 'panel');
+      await tabs.panel.webContents.executeJavaScript('document.getElementById("tailorToggleBtn").click(); true');
+      await shoot(tabs.panel.webContents, 'panel-tailor');
+      for (const page of ['options', 'tracker']) {
+        const t = tabs.get(tabs.create('jb://ext/' + page + '.html').id);
+        await loaded(t.view.webContents);
+        await shoot(t.view.webContents, page);
+      }
+    }
     if (process.env.JOBBROWSER_SMOKE_SHOT) {   // a picture of the toolbar, for a person to look at
       browser.toggleBookmark(tabs.get(tabs.create(base + 'mp-step1.html').id));
       await sleep(1500);

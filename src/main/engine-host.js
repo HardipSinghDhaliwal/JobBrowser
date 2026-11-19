@@ -76,6 +76,7 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
       return fm.evaluate(field.frame, `JafPage.apply(${q(id)}, ${q(value)}, ${q(hint || {})})`);
     },
     read: (field) => fm.evaluate(field.frame, `JafPage.read(${q(local(field.id))})`).catch(() => undefined),
+    peek: (field) => fm.evaluate(field.frame, `JafPage.peekOptions(${q(local(field.id))})`).catch(() => []),
     async ai(system, user) {
       const r = await worker.request({ type: 'JAF_AI', system, user });
       if (!r || r.error) throw new Error((r && r.error) || 'no reply from the AI');

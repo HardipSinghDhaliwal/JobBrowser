@@ -49,7 +49,7 @@ const ROOT = path.join(__dirname, '..');
   const app = path.join(appDir, 'JobBrowser.app');
   const { execFileSync } = require('child_process');
   let identity = null;
-  try { identity = /"JobBrowser Dev"/.test(execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' })) ? 'JobBrowser Dev' : null; } catch (_) {}
+  try { identity = /"JobBrowser Dev"/.test(execFileSync('security', ['find-identity', '-p', 'codesigning'], { encoding: 'utf8' })) ? 'JobBrowser Dev' : null; } catch (_) {}
   if (identity) execFileSync('codesign', ['--force', '--deep', '--sign', identity, app], { stdio: 'inherit' });
   console.log('built ' + path.relative(ROOT, app) + (identity ? ' (signed: JobBrowser Dev; fuses set)' : ' (ad-hoc signed; fuses set)'));
 })().catch((e) => { console.error(e.message); process.exit(1); });

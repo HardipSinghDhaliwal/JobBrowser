@@ -1,6 +1,6 @@
 {
  "source": "/Users/hardipdhaliwal/Downloads/job-application-filler-1",
- "commit": "a3a0388263e479db91847bba66ebe3a742d33fdc",
+ "commit": "91a9dcbde439d15fe9e0f6f64f43ba07f7b0a2d5",
  "files": {
   "autopilot-ui.js": "2df10f90008608b33dbbd8082d2fccc675e6bdcb0ee50e435cc4312a07cfcc01",
   "autopilot.html": "2a90adef5ca981714cbb504c374afde377c680ebc682765d7a262ff2696e74d8",
@@ -69,13 +69,13 @@
   "tracker.js": "711937c64d1c6089c30a42bceb787dfe3fbf3e0a7a452552782118d2157874df",
   "ui-modern.css": "eea136e305164d7538ee95c377eefec03e82a0816f34d2a2c6f13a8cbf287881",
   "usage-tracking.js": "cfacdc569bbabe3566d2a75703dc5cc2e0cd0e51a27559298137d30be6769ef1",
-  "vendor/jaf-core/MANIFEST.json": "64aaed7d6339ee91da4c78b9ad7193bff30360a9aa74460f77871e533f5e4bf4",
+  "vendor/jaf-core/MANIFEST.json": "56222fcd31a17a22d23186b976159b79dbe424d3f079ca914891c6fc56575b96",
   "vendor/jaf-core/ai.js": "ea7e0a8763c8260be1987fd23c2dd9c4884101f185bc6bee1b0df8ab73bb75e3",
   "vendor/jaf-core/facts.js": "350999348bb6fe3ff4f36df11cae16e611721a670fcb571b3d8cc93983bea6b6",
   "vendor/jaf-core/fill.js": "75783513e1b88d3e7c652327f1e5e6cb48035927fac6d7320a1df11816a36f76",
   "vendor/jaf-core/match.js": "119b2dff6b622d6d6da8a5bd337d25b60ca48287db386ed7eb398d7c111025e1",
   "vendor/jaf-core/page-apply.js": "cb819ef5c87285963e3e94c1bf330ea6614480dca423d667b40e46f49b58a216",
-  "vendor/jaf-core/page-collect.js": "a439503b9f975348d586b8f0c1463845f029cc1df4933ba351efc238d8695adc",
+  "vendor/jaf-core/page-collect.js": "3a027e27c4d94804d5e6c3e2d6aca3d117ac39077e42bda83c81e66c37fa23dc",
   "vendor/jaf-core/plan.js": "fca60853b27bbee433e32199cb0fa38969e724e437cfe6fd95e5c0741a12657d",
   "vendor/jaf-core/rules.js": "8a601f56ca1593d680773a1b1163cf4852960a3e3313415bee1df96cabf9a269",
   "vendor/pdfjs/LICENSE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",

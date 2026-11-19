@@ -12,12 +12,15 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const PROFILE = {
   fullName: 'Taylor Rivera', email: 'taylor@example.com', phone: '555-010-0199', city: 'Fresno', state: 'CA',
   workAuth: 'U.S. citizen; no sponsorship needed.', isOver18: 'Yes', ssn: '999-12-3456',
-  aiProvider: 'claude', qualityProvider: 'claude', apiKey: 'not-a-real-key', resume: 'Software engineer, 4 years.', resumeSource: 'text'
+  aiProvider: 'claude', qualityProvider: 'claude', apiKey: 'not-a-real-key', resume: 'Software engineer, 4 years.', resumeSource: 'text',
+  pdfBase64: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n').toString('base64'), pdfName: 'resume.pdf'
 };
+const submits = { n: 0 };
 
 function serve() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url === '/submit') { submits.n++; res.writeHead(204).end(); return; }
       const name = path.basename(new URL(req.url, 'http://x').pathname);
       const file = path.join(PAGES, name);
       if (!name.endsWith('.html') || !fs.existsSync(file)) { res.writeHead(404).end(); return; }
@@ -53,7 +56,45 @@ async function fillOn(tabs, url) {
   return { tab, status };
 }
 
-async function run({ tabs, store }) {
+async function applyChecks(tabs, store, runner, base, out) {
+  const states = [];
+  const waitState = (pred, ms = 60000) => until(async () => { const s = runner.state(); states.push(s.status); return pred(s) ? s : null; }, ms, 300);
+  const tab = tabs.get(tabs.create(base + 'mp-step1.html').id);
+  await loaded(tab.view.webContents);
+  await sleep(300);
+  store.local.set({ resumeSource: 'pdf' });
+  runner.start(tab);
+  let s = await waitState(x => x.status === 'review' || x.status === 'stopped');
+  out.checks.apply1 = { status: s && s.status, message: s && s.message, url: tab.view.webContents.getURL().replace(base, '') };
+  out.checks.apply1Page = await tab.frames.evaluate(0, `({ auth: (document.querySelector('[name=auth]:checked') || {}).value || null,
+    spons: (document.querySelector('[name=spons]:checked') || {}).value || null, file: cv.files[0] ? cv.files[0].name : null, why: why.value })`);
+  await runner.undoPage();
+  out.checks.afterUndo = await tab.frames.evaluate(0, `({ auth: (document.querySelector('[name=auth]:checked') || {}).value || null,
+    spons: (document.querySelector('[name=spons]:checked') || {}).value || null, file: cv.files.length })`);
+  // The candidate writes the essay themselves, then presses Continue.
+  await tab.frames.evaluate(0, `why.value = 'Because I use Acme every day.'; true`);
+  runner.continueAfterReview();
+  s = await waitState(x => (x.status === 'review' || x.status === 'stopped') && /Last page|stopped|went wrong|need you|did not/i.test(x.message), 60000);
+  out.checks.apply2 = { status: s && s.status, message: s && s.message, url: tab.view.webContents.getURL().replace(base, '') };
+  out.checks.summary = await tab.frames.evaluate(0, 'document.getElementById("summary") ? summary.textContent : null');
+  out.checks.tracker = (store.local.get('jobs').jobs || []).map(j => ({ url: j.url.replace(base, ''), status: j.status, source: j.source }));
+  out.checks.steps = (runner.state().steps || []).map(x => x.text);
+  runner.continueAfterReview();
+  out.checks.final = runner.state().status;
+
+  for (const page of ['mp-login.html', 'mp-captcha.html']) {
+    const t = tabs.get(tabs.create(base + page).id);
+    await loaded(t.view.webContents);
+    await sleep(300);
+    runner.start(t);
+    const r = await waitState(x => x.status === 'review' || x.status === 'stopped', 30000);
+    out.checks[page] = r && r.message;
+    out.checks[page + ':filled'] = await t.frames.evaluate(0, `[...document.querySelectorAll('input')].map(i => i.value).join('|')`);
+  }
+  out.checks.submits = submits.n;
+}
+
+async function run({ tabs, store, runner }) {
   const out = { ok: false, checks: {} };
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -75,6 +116,7 @@ async function run({ tabs, store }) {
 
     const k = await fillOn(tabs, base + 'combobox.html');
     out.checks.combobox = await k.tab.frames.evaluate(0, '({ c: country.value, s: school.value, l: loc.value })');
+    if (process.env.JOBBROWSER_SMOKE_APPLY !== '0') await applyChecks(tabs, store, runner, base, out);
     out.ok = true;
   } catch (e) {
     out.error = e.message;

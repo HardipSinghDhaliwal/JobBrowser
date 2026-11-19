@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Acme Corp - Apply (3 of 3)</title></head><body>
+<h2>Step 3 of 3: Review</h2>
+<p>Check your answers before you submit.</p>
+<pre id="summary"></pre>
+<button type="button" id="submit">Submit application</button>
+<script>
+summary.textContent = sessionStorage.getItem('step1') + '\n' + sessionStorage.getItem('step2');
+document.getElementById('submit').addEventListener('click', () => { fetch('/submit', { method: 'POST' }); document.body.textContent = 'Submitted'; });
+</script></body></html>

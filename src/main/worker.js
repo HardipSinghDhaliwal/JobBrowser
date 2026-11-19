@@ -111,6 +111,8 @@ function startWorker({ api, bus, store, extRoot, redirectBase, offline }) {
 
   return {
     ctx,
+    // profile-builder.js's marker for where the resume goes in a prompt
+    resumeSlot: vm.runInContext('typeof RESUME_SLOT === "string" ? RESUME_SLOT : ""', ctx),
     tabEvent(name, args) {
       const [ns, ev] = name.split('.');
       const e = chrome[ns] && chrome[ns][ev];

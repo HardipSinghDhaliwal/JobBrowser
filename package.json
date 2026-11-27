@@ -11,6 +11,7 @@
     "check": "node scripts/sync.js --verify",
     "sync": "node scripts/sync.js",
     "dist": "node scripts/dist.js",
+    "dist:win": "node scripts/dist.js --win",
     "verify": "npm run check && npm run lint && npm test"
   },
   "devDependencies": {

@@ -12,6 +12,7 @@ button { font: inherit; color: inherit; }
 #bar { height: 112px; background: var(--bar); border-bottom: 1px solid var(--line); -webkit-app-region: drag; user-select: none; }
 
 #tabstrip { height: 36px; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px 0 84px; overflow: hidden; }
+html[data-platform="win"] #tabstrip { padding: 0 146px 0 8px; }   /* Windows: caption buttons on the right */
 .tab { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 7px; flex: 0 1 220px; min-width: 60px; height: 30px; padding: 0 6px 0 10px;
   background: transparent; border-radius: 8px 8px 0 0; cursor: default; }
 .tab:hover { background: var(--tab); }

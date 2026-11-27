@@ -4,6 +4,11 @@
 // (preload/shell.js).
 'use strict';
 const S = window.jbShell;
+// Shortcut names and window chrome per platform: ⌘ on macOS, Ctrl elsewhere.
+const MAC = /Mac/i.test(navigator.platform);
+const K = (s) => (MAC ? s : s.replace(/⌘⇧/g, 'Ctrl+Shift+').replace(/⌘/g, 'Ctrl+'));
+document.documentElement.dataset.platform = MAC ? 'mac' : 'win';
+document.querySelectorAll('[title]').forEach(el => { el.title = K(el.title); });
 const $ = (id) => document.getElementById(id);
 let state = { tabs: [], active: null, panelOpen: true, bookmarks: [] };
 let applyState = { status: 'idle', steps: [] };
@@ -36,7 +41,7 @@ function renderTabs() {
     strip.append(b);
   }
   const plus = document.createElement('button'); plus.id = 'newtab'; plus.textContent = '+';
-  plus.title = 'New tab (⌘T)'; plus.setAttribute('aria-label', 'New tab');
+  plus.title = K('New tab (⌘T)'); plus.setAttribute('aria-label', 'New tab');
   plus.addEventListener('click', () => S.act('newTab'));
   strip.append(plus);
 }
@@ -57,7 +62,7 @@ function renderToolbar() {
   $('lock').title = /^https:/.test(url) ? 'Secure connection' : /^http:/.test(url) ? 'Not secure' : '';
   $('back').disabled = !state.canBack; $('forward').disabled = !state.canForward;
   $('reload').textContent = state.loading ? '✕' : '↻';
-  $('reload').title = state.loading ? 'Stop loading' : 'Reload (⌘R)';
+  $('reload').title = state.loading ? 'Stop loading' : K('Reload (⌘R)');
   $('star').textContent = state.bookmarked ? '★' : '☆';
   $('star').setAttribute('aria-pressed', String(!!state.bookmarked));
   $('star').disabled = !/^https?:/.test(url);
@@ -72,7 +77,7 @@ function renderBookmarks() {
   const nav = $('bookmarks');
   nav.textContent = '';
   if (!(state.bookmarks || []).length) {
-    nav.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: 'Bookmarks show here. Press ⌘D on a page to add one.' }));
+    nav.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: K('Bookmarks show here. Press ⌘D on a page to add one.') }));
     return;
   }
   for (const b of state.bookmarks) {

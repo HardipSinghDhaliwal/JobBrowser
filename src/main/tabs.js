@@ -11,8 +11,13 @@
 // Tab ids are small integers, like Chrome's. Events go out through `emit`:
 //   tabs.onUpdated(id, change, tab) · tabs.onActivated({ tabId }) · tabs.onRemoved(id)
 
-const { BaseWindow, WebContentsView, shell, screen } = require('electron');
+const { BaseWindow, WebContentsView, shell, screen, nativeTheme } = require('electron');
 const { FrameManager } = require('./frames');
+
+// Windows' caption buttons sit on the tab strip (36 px, colours of #bar in shell.css).
+const overlay = () => (nativeTheme.shouldUseDarkColors
+  ? { color: '#232322', symbolColor: '#ecece8', height: 36 }
+  : { color: '#e7e7e4', symbolColor: '#1d1d1b', height: 36 });
 
 const TOOLBAR_H = 112;   // tab strip 36 + toolbar 46 + bookmarks/find bar 30
 const PANEL_W = 400;
@@ -32,10 +37,15 @@ class Tabs {
     this.logHeight = 0;
     this.panelOpen = true;
 
-    // Full size, tabs in the title bar (macOS traffic lights inset), like a browser.
+    // Full size, tabs in the title bar, like a browser: macOS insets its
+    // traffic lights on the left; Windows draws minimize / maximize / close
+    // over the right end of the tab strip, in the strip's colours.
     const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-    this.win = new BaseWindow({ width, height, minWidth: 900, minHeight: 600, title: 'JobBrowser', show: false,
-      titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } });
+    const frame = process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } }
+      : { titleBarStyle: 'hidden', titleBarOverlay: overlay() };
+    this.win = new BaseWindow({ width, height, minWidth: 900, minHeight: 600, title: 'JobBrowser', show: false, ...frame });
+    if (process.platform !== 'darwin') nativeTheme.on('updated', () => { try { this.win.setTitleBarOverlay(overlay()); } catch (_) {} });
     this.shell = new WebContentsView({ webPreferences: { session: extSession, preload: preloadShell, sandbox: true, contextIsolation: true, nodeIntegration: false } });
     this.win.contentView.addChildView(this.shell);
     this.shell.webContents.loadURL('jb://app/shell.html');

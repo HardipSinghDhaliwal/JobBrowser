@@ -62,7 +62,7 @@ app.on('web-contents-created', (_e, wc) => {
 });
 
 app.whenReady().then(async () => {
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure storage (Keychain) is not available.');
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error(process.platform === 'darwin' ? 'Secure storage (Keychain) is not available.' : 'Secure storage is not available.');
 
   const jobSession = session.fromPartition('persist:jobbrowser');
   const extSession = session.fromPartition('persist:jb-ext');
@@ -138,14 +138,15 @@ app.whenReady().then(async () => {
   const tabWc = () => { const t = activeTab(); return t && t.view.webContents; };
   const toShell = (ch, p) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send(ch, p); };
   const buildMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' },
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [
       { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => tabs.newTab() },
       { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => browser.reopenClosed() },
       { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => tabs.focusAddress() },
       { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => { if (tabs.active != null) tabs.close(tabs.active); } },
       { type: 'separator' },
-      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => { const w = tabWc(); if (w) w.print(); } }
+      { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => { const w = tabWc(); if (w) w.print(); } },
+      ...(process.platform === 'darwin' ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Exit' }])
     ] },
     { label: 'Edit', submenu: [
       { role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },

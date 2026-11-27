@@ -134,7 +134,7 @@ function makeBrowser({ tabs, data, jobSession, extSession, toShell }) {
       if (!isMain || code === -3) return;            // -3: navigation replaced by another (not an error)
       t.failedUrl = url;
       const html = `<!doctype html><meta charset="utf-8"><title>Can't open this page</title><body style="font:15px -apple-system,system-ui,sans-serif;max-width:560px;margin:80px auto;color:#333">
-        <h2>This page didn't load</h2><p>${esc(url)}</p><p style="color:#888">${esc(desc)} (${code})</p><p>Check the address or your connection, then reload (⌘R).</p>`;
+        <h2>This page didn't load</h2><p>${esc(url)}</p><p style="color:#888">${esc(desc)} (${code})</p><p>Check the address or your connection, then reload (${process.platform === 'darwin' ? '⌘R' : 'Ctrl+R'}).</p>`;
       wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html), { baseURLForDataURL: '' }).catch(() => {});
     });
     wc.on('context-menu', (_e, p) => contextMenu(t, p));

@@ -2,6 +2,7 @@
 //
 //   npm run dist        macOS (Apple silicon): dist/JobBrowser-darwin-arm64/JobBrowser.app
 //   npm run dist:win    Windows (64-bit):      dist/JobBrowser-win32-x64.zip  (JobBrowser.exe inside)
+//   … -- --out=DIR      build into DIR instead of dist/
 //
 // Windows: not code-signed, so SmartScreen asks once ("More info" → "Run
 // anyway"). Saved data is encrypted with Windows' own per-user key (DPAPI).
@@ -19,6 +20,8 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 
 const WIN = process.argv.includes('--win');
+// --out=DIR builds somewhere else (a release build while the app in dist/ is open).
+const OUT = (process.argv.find(a => a.startsWith('--out=')) || '').slice(6) || path.join(ROOT, 'dist');
 
 const FUSES = (FuseV1Options) => ({
   [FuseV1Options.RunAsNode]: false,
@@ -36,7 +39,7 @@ const FUSES = (FuseV1Options) => ({
   const { execFileSync } = require('child_process');
   const [appDir] = await packager({
     dir: ROOT,
-    out: path.join(ROOT, 'dist'),
+    out: OUT,
     name: 'JobBrowser',
     appBundleId: 'local.jobbrowser.dev',
     platform: WIN ? 'win32' : 'darwin',
@@ -53,7 +56,7 @@ const FUSES = (FuseV1Options) => ({
     const zip = appDir + '.zip';
     require('fs').rmSync(zip, { force: true });
     execFileSync('zip', ['-qry', path.basename(zip), path.basename(appDir)], { cwd: path.dirname(appDir), stdio: 'inherit' });
-    console.log('built ' + path.relative(ROOT, zip) + ' (unsigned; fuses set)');
+    console.log('built ' + zip + ' (unsigned; fuses set)');
     return;
   }
 
@@ -68,5 +71,5 @@ const FUSES = (FuseV1Options) => ({
   let identity = null;
   try { identity = /"JobBrowser Dev"/.test(execFileSync('security', ['find-identity', '-p', 'codesigning'], { encoding: 'utf8' })) ? 'JobBrowser Dev' : null; } catch (_) {}
   if (identity) execFileSync('codesign', ['--force', '--deep', '--sign', identity, app], { stdio: 'inherit' });
-  console.log('built ' + path.relative(ROOT, app) + (identity ? ' (signed: JobBrowser Dev; fuses set)' : ' (ad-hoc signed; fuses set)'));
+  console.log('built ' + app + (identity ? ' (signed: JobBrowser Dev; fuses set)' : ' (ad-hoc signed; fuses set)'));
 })().catch((e) => { console.error(e.message); process.exit(1); });

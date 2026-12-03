@@ -22,7 +22,7 @@
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const CAPTCHA = /hcaptcha|recaptcha|challenges\.cloudflare|turnstile|arkoselabs|funcaptcha/i;
 // A CAPTCHA the person has to click (not the invisible kind many pages carry).
-const CAPTCHA_BOX = /recaptcha\/(enterprise|api2)\/anchor|hcaptcha\.com.*frame=checkbox|challenges\.cloudflare\.com/i;
+const CAPTCHA_BOX = /recaptcha\/(enterprise|api2)\/(anchor|bframe)|hcaptcha\.com.*frame=(checkbox|challenge)|challenges\.cloudflare\.com/i;
 const SOCIAL = /\b(with|via)\b|google|linkedin|apple|facebook|microsoft|indeed|github/i;
 const NO_ACCOUNT = /(no|couldn'?t find (an|your)|could not find (an|your)) account|account (does ?n[o']t|doesn't) exist|not registered|user not found|email (address )?(is )?not (found|recognized|registered)|invalid (email|username|user) or password|incorrect (email|username|password)|(email|password) (is )?incorrect|wrong password/i;
 const EXISTS = /already (have an account|registered|exists|in use|taken)|account (already )?exists|email (is )?already/i;
@@ -59,9 +59,12 @@ function authLib() {
       const pws = fields.filter(f => f.role === 'password');
       if (pws.length >= 2) pws.slice(1).forEach(f => { f.role = 'confirm'; });
       const buttons = deep(document, 'button, input[type=submit], input[type=button], [role=button], a').filter(vis)
-        .map(b => ({ n: num(b), text: (b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60), submit: b.type === 'submit' }))
+        .map(b => ({ n: num(b), text: (b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 60), submit: b.type === 'submit',
+          disabled: !!(b.disabled || b.getAttribute('aria-disabled') === 'true') }))
         .filter(b => b.text);
-      return { url: location.href, fields, buttons, text: (document.body ? document.body.innerText : '').slice(0, 4000) };
+      const errors = deep(document, '[role=alert], .error, .errors, .invalid-feedback, [aria-invalid=true] ~ *, .iCIMS_Error, .field-error')
+        .filter(vis).map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 4);
+      return { url: location.href, fields, buttons, errors, text: (document.body ? document.body.innerText : '').slice(0, 4000) };
     },
     focus(n) { const e = els.get(n); if (!e || !e.isConnected) return false; e.focus(); if (e.select) e.select(); return true; },
     value(n) { const e = els.get(n); return e ? e.value : null; },
@@ -164,7 +167,7 @@ function makeAccounts({ data, store }) {
     const p = store.local.get(['legalFirstName', 'legalLastName', 'fullName', 'phone']);
     const first = p.legalFirstName || String(p.fullName || '').split(' ')[0] || '';
     const last = p.legalLastName || String(p.fullName || '').split(' ').slice(-1)[0] || '';
-    let created = false, triedCreate = false, lastPress = '';
+    let created = false, triedCreate = false, lastPress = '', submitted = '';
     const pressOnce = async (frame, b) => { const key = `${frame}|${b.text}`; await press(tab, frame, b.n, key === lastPress); lastPress = key; };
     for (let step = 0; step < 6; step++) {
       const form = await findForm(fm);
@@ -203,10 +206,21 @@ function makeAccounts({ data, store }) {
         ? pick(form.buttons, /^(create( an| my)? account|sign ?up|register|create|continue|next|submit|get started)\b/i)
         : pick(form.buttons, /^(sign in|log ?in|continue|next|submit)\b/i);
       if (!go) return { ok: false, message: `${host}: filled the ${signup ? 'sign-up' : 'sign-in'} form but found no button to press. Press it yourself, then Continue.` };
+      // Pressed this form's button already and it is still here: never press again (that is what
+      // breaks sites). Say what the page says, and hand over.
+      const formKey = `${form.url.split('#')[0]}|${go.text}`;
+      if (submitted === formKey) {
+        const why = form.errors.length ? ` The page says: ${form.errors.join(' · ').slice(0, 200)}` : '';
+        return { ok: false, message: `${host}: pressed “${go.text}” and the page did not move on.${why} Finish it yourself, then press Continue.` };
+      }
+      if (go.disabled) return { ok: false, message: `${host}: “${go.text}” is greyed out (usually a CAPTCHA or a field the site wants). Finish it yourself, then press Continue.` };
       log(`${host}: ${signup ? 'creating an account' : 'signing in'} as ${s.accountEmail}`);
       await pressOnce(form.frame, go);
+      submitted = formKey;
       if (signup) created = true;
       await settle(wc);
+      await sleep(1500);   // sites check and redirect after the click; a CAPTCHA may pop up
+      if (await captchaShown(fm)) return { ok: false, message: `${host}: a CAPTCHA came up after “${go.text}”. Solve it (the site usually goes on by itself), then press Continue.` };
     }
     return { ok: false, message: `${host}: the sign-in did not finish after several steps. Check the page, then press Continue.` };
   }

@@ -192,6 +192,17 @@ async function accountChecks(tabs, runner, browserData, base, out) {
     } else c.signins = await t.frames.evaluate(0, 'localStorage.getItem("signins")');
     c.allSteps = (c.allSteps || []).concat((s.steps || []).map(x => x.text));
   }
+  // A sign-up page that never accepts: one press, then hand over with the page's own error.
+  const st = tabs.get(tabs.create(base + 'acct-stuck.html').id);
+  await loaded(st.view.webContents);
+  await sleep(300);
+  runner.start(st);
+  const ss0 = await waitState(x => x.status === 'review' || x.status === 'stopped');
+  const ss = ss0 && JSON.parse(JSON.stringify(ss0));   // state() is live: copy it before Continue changes it
+  runner.continueAfterReview();            // the person presses Continue without fixing it
+  await sleep(4000);
+  c.stuck = { message: ss && ss.message, steps: (ss && ss.steps || []).map(x => x.text), after: runner.state().message, presses: await st.frames.evaluate(0, 'localStorage.getItem("presses")') };
+  runner.stop();
   c.sites = Object.keys(browserData.local.get('accountSites').accountSites || {});
   browserData.local.set({ accountsOn: false });
   out.checks.accounts = c;

@@ -149,7 +149,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     const formFields = withFrame(await host.collect());
     if (scan.signals.password || (scan.buttons.some(b => b.kind === 'account') && formFields.length <= 4)) {
       if (!accounts || !accounts.on()) return set('review', 'Sign-in or account page: sign in yourself, or turn on Job Site Accounts (Accounts menu), then press Continue.');
-      if (run.signIns >= 2) return set('review', 'Still on a sign-in page after signing in. Check it, then press Continue.');
+      if (run.signIns >= 1) return set('review', 'Still on a sign-in or account page. Finish it yourself (JobBrowser will not press its button again), then press Continue.');
       run.signIns = (run.signIns || 0) + 1;
       // A sign-up page that is also a profile form (resume, names, phone…):
       // fill it like any page first; accounts.js adds the login and submits.
@@ -272,7 +272,6 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     continueAfterReview() {
       if (!run || busy) return;
       if (run.final) { set('done', 'Done. Submit it yourself when ready.'); return; }
-      run.signIns = 0;
       ctl = 'run';
       loop();
     }

@@ -179,7 +179,8 @@ function makeAccounts({ data, store }) {
       for (const f of form.fields) {
         const value = { email: s.accountEmail, emailConfirm: s.accountEmail, password: s.accountPassword, confirm: s.accountPassword, first, last, phone: p.phone }[f.role];
         if (f.role === 'agree') { if (signup) await fm.evaluate(form.frame, lib('check', f.n)); continue; }
-        if (value && (!f.filled || f.role === 'password' || f.role === 'confirm')) await fill(fm, form.frame, f.n, value);
+        // Login, email and password always get the saved ones; names and phone only when empty.
+        if (value && (!f.filled || !/^(first|last|phone)$/.test(f.role))) await fill(fm, form.frame, f.n, value);
       }
       const go = signup
         ? pick(form.buttons, /^(create( an| my)? account|sign ?up|register|create|continue|next|submit|get started)\b/i)

@@ -151,6 +151,15 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
       if (!accounts || !accounts.on()) return set('review', 'Sign-in or account page: sign in yourself, or turn on Job Site Accounts (Accounts menu), then press Continue.');
       if (run.signIns >= 2) return set('review', 'Still on a sign-in page after signing in. Check it, then press Continue.');
       run.signIns = (run.signIns || 0) + 1;
+      // A sign-up page that is also a profile form (resume, names, phone…):
+      // fill it like any page first; accounts.js adds the login and submits.
+      if (formFields.filter(f => f.kind !== 'password').length > 4) {
+        step('Account page with a profile form: filling it first');
+        const { all, opts } = profile();
+        const rep = await JafFill.run(host, all, { ...opts, url: scan.url });
+        if (rep.stopped) return set('stopped', 'Stopped.');
+        await upload(tab, formFields);
+      }
       const r = await accounts.handle(tab, (text) => step(text));
       if (!r.ok) return set('review', r.message);
       step(r.created ? 'Account created and signed in' : 'Signed in', 'good');

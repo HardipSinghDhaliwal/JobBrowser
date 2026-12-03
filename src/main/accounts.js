@@ -82,6 +82,15 @@ function authLib() {
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
     click(n) { const e = els.get(n); if (e) e.click(); return !!e; },
+    // A CAPTCHA the person must click: its frame is on the page and big enough to see
+    // (the invisible kind keeps a frame too, hidden or tiny).
+    captchaBox(re) {
+      return deep(document, 'iframe').some(f => {
+        if (!new RegExp(re, 'i').test(f.src || '')) return false;
+        const r = f.getBoundingClientRect();
+        return r.width >= 60 && r.height >= 40 && vis(f) && getComputedStyle(f).opacity !== '0';
+      });
+    },
     el(n) { return els.get(n) || null; }
   };
   globalThis.__jbAuth = api;
@@ -118,6 +127,14 @@ function makeAccounts({ data, store }) {
     return best;
   }
 
+  async function captchaShown(fm) {
+    for (const f of await fm.frames()) {
+      if (!/^https?:/.test(f.url) || CAPTCHA.test(f.url)) continue;
+      try { if (await fm.evaluate(f.frameId, lib('captchaBox', CAPTCHA_BOX.source))) return true; } catch (_) {}
+    }
+    return false;
+  }
+
   async function fill(fm, frame, n, value) {
     if (!(await fm.evaluate(frame, lib('focus', n)))) return false;
     await fm.insertText(String(value));
@@ -151,7 +168,7 @@ function makeAccounts({ data, store }) {
     const pressOnce = async (frame, b) => { const key = `${frame}|${b.text}`; await press(tab, frame, b.n, key === lastPress); lastPress = key; };
     for (let step = 0; step < 6; step++) {
       const form = await findForm(fm);
-      if (form && (await fm.frames()).some(f => CAPTCHA_BOX.test(f.url))) return { ok: false, message: `${host}: a CAPTCHA is on the sign-in page. Solve it, then press Continue.` };
+      if (form && await captchaShown(fm)) return { ok: false, message: `${host}: a CAPTCHA is on the sign-in page. Solve it, then press Continue.` };
       if (!form || (form.score === 1 && !pick(form.buttons, /^(next|continue|sign in|log ?in)\b/i))) {
         if (step === 0) return { ok: false, message: `${host}: could not find its sign-in form. Sign in yourself, then press Continue.` };
         const sites = get().accountSites;

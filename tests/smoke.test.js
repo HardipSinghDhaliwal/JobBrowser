@@ -94,6 +94,9 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.strictEqual(ac.signins, '1', 'the second time it signed in');
   assert.ok(ac.second.steps.some(t => /^Signed in$/.test(t)), ac.second.steps.join(' | '));
   assert.deepStrictEqual(ac.sites, ['127.0.0.1']);
+  assert.strictEqual(ac.stuck.presses, '1', 'a sign-up that does not go through is pressed once, never again (Continue included)');
+  assert.match(ac.stuck.message, /did not move on\. The page says: Password must include 1 special character/);
+  assert.match(ac.stuck.after, /will not press its button again/);
   assert.ok(!ac.allSteps.some(t => t.includes('Job-Sites-Only-42!')), 'the password is never in the step log');
 
   // Browser basics

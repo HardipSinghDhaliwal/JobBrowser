@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Beta Careers - Create profile</title></head><body>
+<h2>Create your profile</h2>
+<div><label for="em">Email</label><input id="em" type="email"></div>
+<div><label for="pw">Password</label><input id="pw" type="password"></div>
+<div><label for="pw2">Password (Re-enter)</label><input id="pw2" type="password"></div>
+<p id="err" role="alert"></p>
+<button type="button" id="go">Submit Profile</button>
+<script>
+// Never accepts: counts every press, like a site that rejects the password.
+document.getElementById('go').addEventListener('click', () => {
+  localStorage.setItem('presses', String(Number(localStorage.getItem('presses') || 0) + 1));
+  err.textContent = 'Password must include 1 special character.';
+});
+</script></body></html>

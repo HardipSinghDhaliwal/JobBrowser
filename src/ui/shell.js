@@ -121,6 +121,18 @@ function renderApply() {
   ol.scrollTop = ol.scrollHeight;
 }
 
+// ── Claude Code control (agent.js) ───────────────────────────────────────
+// Shown while Claude Code can drive the job tabs, with what it did last;
+// a click turns it off. A port problem shows here too.
+function renderAgent(a) {
+  const b = $('agent');
+  b.hidden = !a.on && !a.error;
+  b.classList.toggle('off', !a.on);
+  b.textContent = a.on ? (a.last ? `Claude: ${a.last}` : 'Claude in control') : 'Claude: off';
+  b.title = a.on ? 'Claude Code can control the job tabs. Click to turn it off.' : a.error;
+}
+$('agent').addEventListener('click', () => S.act('agentStop'));
+
 // ── address bar ──────────────────────────────────────────────────────────
 let suggestTimer = null;
 $('url').addEventListener('input', () => {
@@ -170,6 +182,7 @@ $('findClose').addEventListener('click', closeFind);
 
 S.onState((s) => { state = s; render(); });
 S.onApply((s) => { applyState = s; renderApply(); });
+S.onAgent(renderAgent);
 S.onFocusUrl(() => { const u = $('url'); u.focus(); u.select(); });
 S.onDownloads((list) => { state.downloadsActive = (list || []).filter(x => x.state === 'progressing').length; renderToolbar(); });
 S.onFindOpen(openFind);

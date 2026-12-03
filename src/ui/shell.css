@@ -42,6 +42,9 @@ html[data-platform="win"] #tabstrip { padding: 0 146px 0 8px; }   /* Windows: ca
 #downloads { position: relative; }
 #dlBadge { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 10px; line-height: 16px; }
 #apply { display: flex; gap: 6px; }
+#toolbar button#agent { max-width: 260px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-color: var(--accent); color: var(--accent); }
+#toolbar button#agent::before { content: "●"; margin-right: 6px; }
+#toolbar button#agent.off { border-color: var(--bad); color: var(--bad); }
 
 #sub { height: 30px; display: flex; align-items: center; padding: 0 8px; background: var(--tab-on); border-top: 1px solid var(--line); -webkit-app-region: no-drag; }
 #bookmarks { display: flex; gap: 2px; overflow: hidden; flex: 1; }

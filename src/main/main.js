@@ -12,7 +12,7 @@
 // engine (vendor/jaf-core) is the same copy the extension ships.
 
 const path = require('path');
-const { app, session, safeStorage, Menu } = require('electron');
+const { app, session, safeStorage, Menu, clipboard } = require('electron');
 const { registerPrivileged, serveOn } = require('./protocol');
 const { openStore } = require('./store');
 const { Bus } = require('./bus');
@@ -24,6 +24,7 @@ const { makeOffscreen } = require('./offscreen');
 const { wireIpc } = require('./ipc');
 const { makeRunner } = require('./runner');
 const { makeBrowser } = require('./browser');
+const { makeAgent } = require('./agent');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -55,7 +56,7 @@ const safeCrypto = {
   decrypt: async (buf) => (await safeStorage.decryptStringAsync(buf)).result
 };
 
-let store = null, oauth = null, browserData = null, browser = null;
+let store = null, oauth = null, browserData = null, browser = null, agent = null;
 
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', (e) => e.preventDefault());
@@ -100,6 +101,9 @@ app.whenReady().then(async () => {
   worker = startWorker({ api, bus, store, extRoot: EXT, redirectBase: oauth.REDIRECT, offline: !!SMOKE || process.env.JOBBROWSER_OFFLINE === '1' });
   runner = makeRunner({ tabs, store, worker, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:apply-state', state); } });
+  // Claude Code's control of the job tabs (agent.js): off unless turned on.
+  agent = makeAgent({ tabs, runner, worker, store, data: browserData, userData: app.getPath('userData'),
+    report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:agent-state', state); } });
 
   const activeTab = () => tabs.get(tabs.active);
   const shellActions = {
@@ -129,7 +133,8 @@ app.whenReady().then(async () => {
     applyStop: () => runner.stop(),
     applyUndo: () => runner.undoPage(),
     applyNext: () => runner.continueAfterReview(),
-    state: () => { tabs.shellState(); return runner.state(); }
+    agentStop: () => { agent.disable(); buildMenu(); },
+    state: () => { tabs.shellState(); agent.push(); return runner.state(); }
   };
   wireIpc({ api, bus, tabs, extPages, shellActions });
 
@@ -185,12 +190,20 @@ app.whenReady().then(async () => {
       ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ label: `Tab ${n}`, accelerator: `CmdOrCtrl+${n}`, click: () => tabs.goTo(n - 1) })),
       { label: 'Last Tab', accelerator: 'CmdOrCtrl+9', click: () => tabs.goTo('last') }
     ] },
+    { label: 'Claude', submenu: [
+      { label: 'Let Claude Code Control Job Tabs', type: 'checkbox', checked: agent.state().on,
+        click: async (item) => { if (item.checked) await agent.enable(); else agent.disable(); buildMenu(); } },
+      { label: 'Copy Claude Code Setup Command', click: () => clipboard.writeText(agent.setupCommand()) },
+      { type: 'separator' },
+      { label: 'New Access Key', click: () => { agent.rotateKey(); clipboard.writeText(agent.setupCommand()); } }
+    ] },
     { role: 'windowMenu' }
   ]));
   buildMenu();
+  if (!SMOKE && (agent.wanted() || process.argv.includes('--agent'))) agent.start().then(buildMenu);
   let menuTimer = null;
   browserData.onChanged.add(() => { clearTimeout(menuTimer); menuTimer = setTimeout(buildMenu, 400); });
-  if (SMOKE) require('./smoke').run({ tabs, store, api, runner, browser }).finally(() => app.quit());
+  if (SMOKE) require('./smoke').run({ tabs, store, api, runner, browser, worker, browserData }).finally(() => app.quit());
   else if (!browser.restoreSession()) tabs.create('about:blank');
 });
 
@@ -202,6 +215,7 @@ app.on('before-quit', (e) => {
   e.preventDefault();
   quitting = true;
   if (oauth) oauth.close();
+  if (agent) agent.close();
   try { if (browser) browser.saveSession(); } catch (_) {}
   Promise.all([store.close(), browserData ? browserData.close() : null]).finally(() => app.quit());
 });

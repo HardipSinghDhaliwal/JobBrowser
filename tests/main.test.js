@@ -17,6 +17,8 @@ const { openStore } = require('../src/main/store');
 const { dispatch } = require('../src/main/bus');
 const { CALLS } = require('../src/main/api');
 const { verify } = require('../scripts/sync');
+const { makeAgent, parseRef, TOOLS } = require('../src/main/agent');
+const { Area } = require('../src/main/store');
 
 // Reversible stand-in for safeStorage, so the file is checked for plain text.
 const fakeCrypto = {
@@ -63,4 +65,49 @@ test('IPC argument checks: only listed calls, only well-formed arguments', () =>
 
 test('vendor copies match their manifests and carry one engine version', () => {
   assert.deepStrictEqual(verify(), []);
+});
+
+test('agent: only this machine, only with the key, never from a web page; MCP basics', async () => {
+  const data = { local: new Area('local', {}, () => {}) };
+  const tabs = { list: () => [{ id: 2, kind: 'job', title: 'Acme', url: 'https://acme.example/jobs', active: true, status: 'complete' }, { id: 3, kind: 'ext', title: 'Settings', url: 'jb://ext/options.html' }] };
+  const seen = [];
+  const agent = makeAgent({ tabs, data, report: (s) => seen.push(s), port: 0 });
+  assert.strictEqual(agent.state().on, false, 'off until started');
+  const { port } = await agent.start();
+  const url = `http://127.0.0.1:${port}/mcp`;
+  const post = (body, headers = {}) => fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', authorization: 'Bearer ' + agent.key(), ...headers } });
+  const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
+  try {
+    assert.strictEqual((await post(ping)).status, 200);
+    assert.strictEqual((await post(ping, { authorization: 'Bearer ' + 'x'.repeat(48) })).status, 401);
+    assert.strictEqual((await post(ping, { authorization: '' })).status, 401);
+    assert.strictEqual((await post(ping, { origin: 'http://127.0.0.1:' + port })).status, 403, 'any Origin: a browser page');
+    // fetch drops a Host header it is given; a raw request sends it.
+    const rawStatus = (headers) => new Promise((resolve, reject) => {
+      const r = require('http').request({ host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers }, (res) => { res.resume(); resolve(res.statusCode); });
+      r.on('error', reject); r.end(JSON.stringify(ping));
+    });
+    assert.strictEqual(await rawStatus({ host: 'evil.example:' + port, authorization: 'Bearer ' + agent.key() }), 403, 'DNS rebinding: wrong Host');
+    assert.strictEqual(await rawStatus({ host: 'localhost:' + port, authorization: 'Bearer ' + agent.key() }), 200);
+    assert.strictEqual((await fetch(url, { headers: { authorization: 'Bearer ' + agent.key() } })).status, 405);
+    assert.strictEqual((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+    const init = await (await post({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-03-26' } })).json();
+    assert.strictEqual(init.result.protocolVersion, '2025-03-26');
+    assert.ok(init.result.capabilities.tools);
+    const list = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).json();
+    assert.deepStrictEqual(list.result.tools.map(t => t.name), TOOLS.map(t => t.name));
+    const call = await (await post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_tabs', arguments: {} } })).json();
+    assert.strictEqual(call.result.content[0].text, '* [2] Acme — https://acme.example/jobs', 'job tabs only');
+    assert.strictEqual(seen[seen.length - 1].last, 'list tabs', 'the toolbar hears what Claude did');
+    const bad = await (await post({ jsonrpc: '2.0', id: 5, method: 'nope' })).json();
+    assert.strictEqual(bad.error.code, -32601);
+    const key = agent.key();
+    agent.rotateKey();
+    assert.notStrictEqual(agent.key(), key);
+    assert.match(agent.setupCommand(), new RegExp(`^claude mcp add --scope user --transport http jobbrowser http://127\\.0\\.0\\.1:${port}/mcp --header "Authorization: Bearer [0-9a-f]{48}"$`));
+  } finally { agent.close(); }
+  assert.strictEqual(agent.state().on, false);
+  assert.deepStrictEqual(parseRef('e12'), { frame: 0, n: 12 });
+  assert.deepStrictEqual(parseRef('f3e7'), { frame: 3, n: 7 });
+  assert.throws(() => parseRef('12'), /bad ref/);
 });

@@ -65,6 +65,25 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.match(pp.second, /last page: check everything, then press Submit yourself/i);
   assert.strictEqual(c.submits, 0, 'Submit was never pressed');
 
+  // Claude Code control (agent.js): the door, a whole application by refs,
+  // an out-of-process iframe, and no typing into password fields.
+  const ag = c.agent;
+  assert.strictEqual(ag.wrongKey, 401, 'a wrong access key is refused');
+  assert.strictEqual(ag.fromPage, 403, 'a request from a web page is refused');
+  assert.strictEqual(ag.server, 'jobbrowser');
+  assert.strictEqual(ag.notification, 202);
+  assert.ok(ag.lists, 'snapshot lists fields with type, label, value and required');
+  assert.ok(ag.validation, 'a real click ran the page\'s own validation');
+  assert.ok(ag.page2 && ag.page3, 'the application moved through every page');
+  assert.match(ag.checked, /now checked/);
+  assert.match(ag.upload, /Attached Taylor_Rivera_Resume\.pdf/);
+  assert.ok(ag.password.error && /password/i.test(ag.password.text), 'it refuses to type a password');
+  assert.ok(ag.frameRef, 'fields inside an iframe get frame refs');
+  assert.match(ag.frameClick, /mouse click/, 'a real mouse click lands inside the out-of-process iframe');
+  assert.deepStrictEqual(ag.frameState, { fn: 'Grace', err: 'Please complete all required fields.' });
+  assert.strictEqual(ag.unknown, true);
+  assert.strictEqual(ag.closed, 'closed', 'turned off means nothing listens');
+
   // Browser basics
   assert.deepStrictEqual(c.browser, {
     resolveSearch: true, resolveHost: true, suggest: ['mp-step1.html', 'mp-step2.html', 'mp-step3.html'],

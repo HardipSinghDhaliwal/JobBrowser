@@ -172,7 +172,68 @@ async function panelPagesChecks(tabs, store, base, out) {
   out.checks.panelPages = c;
 }
 
-async function run({ tabs, store, runner, browser }) {
+// Claude Code's control (agent.js), over real HTTP: the door checks, then a
+// three-page application driven only through refs from snapshot, a form in
+// an out-of-process iframe, and a password field it must refuse.
+async function agentChecks({ tabs, store, runner, worker, browserData }, base, out) {
+  const { app } = require('electron');
+  const { makeAgent } = require('./agent');
+  const agent = makeAgent({ tabs, runner, worker, store, data: browserData, userData: app.getPath('userData'), report: () => {}, port: 0 });
+  const { port } = await agent.start();
+  const url = `http://127.0.0.1:${port}/mcp`;
+  let id = 0;
+  const post = (body, headers = {}) => fetch(url, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + agent.key(), ...headers } });
+  const tool = async (name, args = {}) => {
+    const r = await (await post({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } })).json();
+    return { error: !!r.result.isError, text: r.result.content[0].text || '' };
+  };
+  const ref = (snap, re) => { const m = snap.split('\n').find(l => re.test(l)); return m ? /^\[([fe\d]+)\]/.exec(m)[1] : null; };
+  const c = {};
+  const ping = { jsonrpc: '2.0', id: 0, method: 'ping' };
+  c.wrongKey = (await post(ping, { authorization: 'Bearer nope' })).status;
+  c.fromPage = (await post(ping, { origin: 'https://evil.example' })).status;
+  const init = await (await post({ jsonrpc: '2.0', id: ++id, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '0' } } })).json();
+  c.server = init.result.serverInfo.name;
+  c.notification = (await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status;
+
+  await tool('open_tab', { url: base + 'mp-step1.html' });
+  let snap = (await tool('snapshot')).text;
+  c.lists = /textbox\(email\) "Email \*" value="" required/.test(snap) && /button "Next"/.test(snap);
+  await tool('type', { ref: ref(snap, /"First name \*"/), text: 'Ada' });
+  await tool('type', { ref: ref(snap, /"Last name \*"/), text: 'Lovelace' });
+  await tool('click', { ref: ref(snap, /button "Next"/) });
+  c.validation = (await tool('snapshot')).text.includes('Please complete all required fields.');
+  await tool('type', { ref: ref(snap, /"Email \*"/), text: 'ada@example.com' });
+  c.page2 = (await tool('click', { ref: ref(snap, /button "Next"/) })).text.includes('mp-step2.html');
+  snap = (await tool('snapshot')).text;
+  c.checked = (await tool('set_checked', { ref: ref(snap, /radio "Yes" in "Are you legally authorized/), checked: true })).text;
+  await tool('set_checked', { ref: ref(snap, /radio "No" in "Will you now or in the future/), checked: true });
+  c.upload = (await tool('upload_file', { ref: ref(snap, /file "Resume\/CV \*"/), resume: true })).text;
+  await tool('type', { ref: ref(snap, /"Why do you want to work at Acme\? \*"/), text: 'Because I use Acme every day.' });
+  c.page3 = (await tool('click', { ref: ref(snap, /button "Continue"/) })).text.includes('mp-step3.html');
+
+  await tool('open_tab', { url: base + 'mp-login.html' });
+  snap = (await tool('snapshot')).text;
+  c.password = await tool('type', { ref: ref(snap, /textbox\(password\)/), text: 'hunter2' });
+
+  await tool('open_tab', { url: base + 'agent-frame.html' });
+  await tool('wait_for', { seconds: 1.5 });
+  snap = (await tool('snapshot')).text;
+  const fr = ref(snap, /"First name \*"/);
+  c.frameRef = /^f\d+e\d+$/.test(fr || '');
+  await tool('type', { ref: fr, text: 'Grace' });
+  c.frameClick = (await tool('click', { ref: ref(snap, /^\[f\d+e\d+\] button "Next"/) })).text;
+  const t = tabs.activeJob();
+  const inner = (await t.frames.frames()).find(f => f.url.includes('localhost'));
+  c.frameState = inner && await t.frames.evaluate(inner.frameId, '({ fn: fn.value, err: err.textContent })');
+  c.unknown = (await tool('no_such_tool')).error;
+  agent.close();
+  c.closed = await fetch(url, { method: 'POST' }).then(() => 'open', () => 'closed');
+  out.checks.agent = c;
+}
+
+async function run({ tabs, store, runner, browser, worker, browserData }) {
   const out = { ok: false, checks: {} };
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}/`;
@@ -208,6 +269,7 @@ async function run({ tabs, store, runner, browser }) {
     if (process.env.JOBBROWSER_SMOKE_APPLY !== '0') await applyChecks(tabs, store, runner, base, out);
     await browserChecks(tabs, browser, base, out);
     await panelPagesChecks(tabs, store, base, out);
+    await agentChecks({ tabs, store, runner, worker, browserData }, base, out);
     if (process.env.JOBBROWSER_SMOKE_SHOTS) {   // pictures of the extension pages, for a person to look at
       const dir = process.env.JOBBROWSER_SMOKE_SHOTS;
       const shoot = async (wc, name) => { await sleep(1200); const img = await wc.capturePage(); fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG()); };

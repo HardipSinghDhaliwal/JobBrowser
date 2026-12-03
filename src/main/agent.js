@@ -9,8 +9,9 @@
 // Setup Command puts the one `claude mcp add` line that registers it on the
 // clipboard.
 //
-// What it can reach: job tabs only (never Settings, the tracker or the side
-// panel), the same isolated-world scripts and trusted input the Apply runner
+// What it can reach: job tabs only, and the pop-up windows they open (Indeed
+// Apply, sign-in), listed as tabs with ids from 1000 (never Settings, the
+// tracker or the side panel), the same isolated-world scripts and trusted input the Apply runner
 // uses (frames.js), the Apply runner itself, and the profile minus anything
 // secret. It refuses to type into password fields, and only uploads
 // documents from the person's home folder. One tool call runs at a time; the
@@ -26,6 +27,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { call, elementExpr } = require('./agent-page');
+const { FrameManager } = require('./frames');
 
 const PORT = 47615;
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -119,6 +121,19 @@ async function frameOffset(fm, id, scroll) {
 function makeAgent({ tabs, runner, worker, store, data, userData, report, port: wantPort = PORT }) {
   let server = null, port = null, error = '', last = '', queue = Promise.resolve();
 
+  // Pop-up windows a job tab opened, shaped like tabs: { id, kind, view, frames, win, popup }.
+  const popups = new Map();
+  let nextPopup = 1000;
+  tabs.onPopup = (win, opener) => {
+    const id = nextPopup++;
+    const wc = win.webContents;
+    popups.set(id, { id, kind: 'job', popup: true, opener: opener.id, win, frames: new FrameManager(wc),
+      view: { webContents: wc, getBounds: () => { const [width, height] = win.getContentSize(); return { x: 0, y: 0, width, height }; } } });
+    win.once('closed', () => popups.delete(id));
+  };
+  const popupInfo = (p) => ({ id: p.id, title: p.win.isDestroyed() ? '' : p.view.webContents.getTitle(), url: p.win.isDestroyed() ? '' : p.view.webContents.getURL(),
+    status: !p.win.isDestroyed() && p.view.webContents.isLoading() ? 'loading' : 'complete', active: !p.win.isDestroyed() && p.win.isFocused() });
+
   const key = () => {
     let k = data.local.get('agentKey').agentKey;
     if (!k) { k = crypto.randomBytes(24).toString('hex'); data.local.set({ agentKey: k }); }
@@ -129,20 +144,24 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
 
   // ── tabs ────────────────────────────────────────────────────────────────
   function jobTab(id) {
-    const t = id == null ? tabs.activeJob() : tabs.get(Number(id));
+    const t = id == null ? tabs.activeJob() : popups.get(Number(id)) || tabs.get(Number(id));
     if (!t) throw new Error(id == null ? 'No job tab is open: use open_tab.' : `No tab ${id}: use list_tabs.`);
     if (t.kind !== 'job') throw new Error(`Tab ${id} is a JobBrowser page, not a job site.`);
     return t;
   }
   // Inactive tabs have no size, so clicks and hit tests only work on the active one.
-  async function front(t) { if (tabs.active !== t.id) { tabs.activate(t.id); await sleep(150); } return t; }
+  async function front(t) {
+    if (t.popup) { if (!t.win.isFocused()) { t.win.focus(); await sleep(150); } return t; }
+    if (tabs.active !== t.id) { tabs.activate(t.id); await sleep(150); }
+    return t;
+  }
   async function loaded(wc, ms = 20000) {
     const t0 = Date.now();
     await sleep(250);
     while (wc.isLoading() && Date.now() - t0 < ms) await sleep(150);
     await sleep(300);
   }
-  const head = (t) => { const i = tabs.info(t); return `Tab ${i.id} · ${i.title || '(no title)'} · ${i.url}${i.status === 'loading' ? ' (still loading)' : ''}`; };
+  const head = (t) => { const i = t.popup ? popupInfo(t) : tabs.info(t); return `Tab ${i.id} · ${i.title || '(no title)'} · ${i.url}${i.status === 'loading' ? ' (still loading)' : ''}`; };
   const resolveUrl = (input) => {
     const u = tabs.browser ? tabs.browser.resolve(String(input)) : String(input);
     if (!/^https?:\/\//i.test(u)) throw new Error('Only http(s) addresses open in job tabs.');
@@ -209,8 +228,9 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
   const tools = {
     list_tabs() {
       const list = tabs.list().filter(t => t.kind === 'job');
-      if (!list.length) return 'No job tabs open.';
-      return list.map(t => `${t.active ? '*' : ' '} [${t.id}] ${t.title || '(no title)'} — ${t.url}${t.status === 'loading' ? ' (loading)' : ''}`).join('\n');
+      const pops = [...popups.values()].filter(p => !p.win.isDestroyed()).map(p => ({ ...popupInfo(p), active: false, opener: p.opener }));
+      if (!list.length && !pops.length) return 'No job tabs open.';
+      return [...list, ...pops].map(t => `${t.active ? '*' : ' '} [${t.id}] ${t.opener ? `pop-up window from tab ${t.opener}: ` : ''}${t.title || '(no title)'} — ${t.url}${t.status === 'loading' ? ' (loading)' : ''}`).join('\n');
     },
     async open_tab({ url }) {
       const info = tabs.create(resolveUrl(url));
@@ -219,13 +239,14 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
       return head(t);
     },
     async switch_tab({ tab }) { const t = await front(jobTab(tab)); return head(t); },
-    close_tab({ tab }) { const t = jobTab(tab); tabs.close(t.id); return `Closed tab ${t.id}.`; },
+    close_tab({ tab }) { const t = jobTab(tab); if (t.popup) t.win.close(); else tabs.close(t.id); return `Closed ${t.popup ? 'pop-up' : 'tab'} ${t.id}.`; },
     async navigate({ url, tab }) {
       const t = await front(jobTab(tab));
       const wc = t.view.webContents, h = wc.navigationHistory;
       if (url === 'back') { if (!h.canGoBack()) throw new Error('Nothing to go back to.'); h.goBack(); }
       else if (url === 'forward') { if (!h.canGoForward()) throw new Error('Nothing to go forward to.'); h.goForward(); }
       else if (url === 'reload') wc.reload();
+      else if (t.popup) wc.loadURL(resolveUrl(url)).catch(() => {});
       else tabs.navigate(t.id, resolveUrl(url));
       await loaded(wc);
       return head(t);
@@ -257,11 +278,14 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     },
     async click({ ref, tab }) {
       const t = await front(jobTab(tab));
-      const before = t.view.webContents.getURL();
+      const before = t.view.webContents.getURL(), had = new Set(popups.keys());
       const msg = await clickRef(t, ref);
       await loaded(t.view.webContents, 15000);
-      const after = t.view.webContents.getURL();
-      return msg + (after !== before ? `\nThe page changed: ${head(t)}` : '');
+      const opened = [...popups.values()].filter(p => !had.has(p.id));
+      for (const p of opened) await loaded(p.view.webContents, 15000);
+      const after = t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL();
+      return msg + (after !== before && after ? `\nThe page changed: ${head(t)}` : '')
+        + opened.map(p => `\nIt opened a pop-up window: ${head(p)} (use tab ${p.id})`).join('');
     },
     async type({ ref, text, append, enter, tab }) {
       const t = await front(jobTab(tab));
@@ -331,7 +355,8 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     },
     async screenshot({ tab }) {
       const t = await front(jobTab(tab));
-      let img = await t.view.webContents.capturePage();
+      let img = await t.view.webContents.capturePage().catch(() => null);
+      if (!img || img.isEmpty()) throw new Error('JobBrowser could not take a picture (its window may be hidden or minimized); use snapshot.');
       if (img.getSize().width > 1280) img = img.resize({ width: 1280 });
       return [{ type: 'image', data: img.toJPEG(70).toString('base64'), mimeType: 'image/jpeg' }];
     },

@@ -147,6 +147,7 @@ class Tabs {
       cw.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) setImmediate(() => this.create(url)); return { action: 'deny' }; });
       cw.on('will-navigate', (e, url) => { if (!/^https?:\/\//i.test(url)) e.preventDefault(); });
       cw.on('will-attach-webview', (e) => e.preventDefault());
+      if (this.onPopup) this.onPopup(child, t);
     });
     wc.on('will-navigate', (e, url) => {
       if (/^https?:\/\//i.test(url) || url === 'about:blank') return;

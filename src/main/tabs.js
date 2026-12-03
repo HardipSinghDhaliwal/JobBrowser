@@ -118,7 +118,9 @@ class Tabs {
     const id = this.next++;
     const view = new WebContentsView({ webPreferences: ext
       ? { session: this.extSession, preload: this.preloadBridge, sandbox: true, contextIsolation: true, nodeIntegration: false }
-      : { session: this.jobSession, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
+      : { session: this.jobSession, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true,
+          // Keep drawing while the window is covered, so Apply's and Claude's clicks still land.
+          backgroundThrottling: false } });
     const t = { id, view, kind: ext ? 'ext' : 'job' };
     if (!ext) t.frames = new FrameManager(view.webContents);
     this.tabs.set(id, t);

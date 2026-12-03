@@ -12,6 +12,8 @@
 //   await fm.evaluate(frameId, expression, { gesture })  → value (isolated world, awaited)
 //   await fm.setFiles(frameId, expression, [paths])  file input chosen by expression
 //   await fm.click(x, y) / fm.insertText(text) / fm.key(key)   trusted input, top frame
+//   await fm.clickChecked(frameId, targetExpr, x, y)  a trusted click, checked to have reached
+//                                           the element; its own click() if it did not → 'mouse' | 'script'
 //
 // frameId 0 is the top document; others get small integers for the tab's life.
 
@@ -145,6 +147,30 @@ class FrameManager {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     await this.send('Input.dispatchMouseEvent', { ...base, type: 'mousePressed', buttons: 1 });
     await this.send('Input.dispatchMouseEvent', { ...base, type: 'mouseReleased', buttons: 0 });
+  }
+  // Chromium drops trusted input to a window it thinks is hidden (covered, on
+  // another Space), with no error. So a click is watched for in the frame
+  // (capture phase, isolated world) and, if it never reached the element,
+  // the element is clicked from script instead. A click that navigated the
+  // frame away counts as delivered.
+  async clickChecked(frameId, targetExpr, x, y) {
+    const armed = await this.evaluate(frameId, `(() => {
+      const t = ${targetExpr};
+      if (!globalThis.__jbClickWatch) {
+        globalThis.__jbClickWatch = true;
+        addEventListener('click', (e) => { if (globalThis.__jbTarget && e.composedPath().includes(globalThis.__jbTarget)) globalThis.__jbHit = true; }, true);
+      }
+      globalThis.__jbTarget = t || null; globalThis.__jbHit = false;
+      return !!t;
+    })()`);
+    await this.click(x, y);
+    if (!armed) return 'mouse';
+    await new Promise(r => setTimeout(r, 120));
+    let hit = true;
+    try { hit = await this.evaluate(frameId, 'globalThis.__jbHit === true || !globalThis.__jbTarget || !globalThis.__jbTarget.isConnected'); } catch (_) {}
+    if (hit) return 'mouse';
+    try { await this.evaluate(frameId, '(() => { const t = globalThis.__jbTarget; globalThis.__jbTarget = null; if (t) t.click(); return true; })()'); } catch (_) {}
+    return 'script';
   }
   async insertText(text) { await this.attach(); await this.send('Input.insertText', { text }); }
   async key(key) {

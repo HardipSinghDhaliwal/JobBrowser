@@ -79,11 +79,22 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.match(ag.upload, /Attached Taylor_Rivera_Resume\.pdf/);
   assert.ok(ag.password.error && /password/i.test(ag.password.text), 'it refuses to type a password');
   assert.ok(ag.frameRef, 'fields inside an iframe get frame refs');
-  assert.match(ag.frameClick, /mouse click/, 'a real mouse click lands inside the out-of-process iframe');
+  assert.match(ag.frameClick, /Clicked button "Next"/, 'a click lands inside the out-of-process iframe (mouse, or script when the window is covered)');
   assert.deepStrictEqual(ag.frameState, { fn: 'Grace', err: 'Please complete all required fields.' });
   assert.ok(ag.popup && ag.popupSnapshot, 'a pop-up window a job tab opens is listed and readable');
   assert.strictEqual(ag.unknown, true);
   assert.strictEqual(ag.closed, 'closed', 'turned off means nothing listens');
+
+  // Job Site Accounts: account created on the first visit, signed in on the second, then the form.
+  const ac = c.accounts;
+  assert.deepStrictEqual(JSON.parse(ac.user), { email: 'taylor@example.com', pw: 'Job-Sites-Only-42!', name: 'Taylor Rivera' }, 'the account was created with the saved email, password and names');
+  assert.strictEqual(ac.first.url, 'mp-step2.html', 'after creating the account it filled the form and moved on');
+  assert.ok(ac.first.steps.some(t => /Account created/.test(t)), ac.first.steps.join(' | '));
+  assert.strictEqual(ac.second.url, 'mp-step2.html');
+  assert.strictEqual(ac.signins, '1', 'the second time it signed in');
+  assert.ok(ac.second.steps.some(t => /^Signed in$/.test(t)), ac.second.steps.join(' | '));
+  assert.deepStrictEqual(ac.sites, ['127.0.0.1']);
+  assert.ok(!ac.allSteps.some(t => t.includes('Job-Sites-Only-42!')), 'the password is never in the step log');
 
   // Browser basics
   assert.deepStrictEqual(c.browser, {

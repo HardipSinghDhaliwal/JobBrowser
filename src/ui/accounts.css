@@ -1,0 +1,19 @@
+:root { --bg: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #cfcfca; --field: #f1f1ee; --accent: #1f6feb; --accent-ink: #ffffff; --good: #1a7f37; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #232322; --ink: #ecece8; --muted: #a3a39d; --line: #42423e; --field: #2c2c2a; --accent: #4c8dff; --accent-ink: #0b0b0a; --good: #57c46f; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px 24px; background: var(--bg); color: var(--ink); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 6px; }
+h2 { font-size: 14px; margin: 22px 0 6px; }
+.note { color: var(--muted); line-height: 1.4; margin: 4px 0 12px; }
+label { display: block; margin: 10px 0; font-weight: 600; }
+label.row { display: flex; gap: 8px; align-items: center; }
+input[type=email], input[type=password] { display: block; width: 100%; margin-top: 4px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); font: inherit; }
+.buttons { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+button { height: 30px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 7px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; }
+#status { color: var(--good); }
+#sites { list-style: none; padding: 0; margin: 0; }
+#sites li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+#sites li span { color: var(--muted); }
+#sites li button { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 400; height: 24px; padding: 0 8px; }

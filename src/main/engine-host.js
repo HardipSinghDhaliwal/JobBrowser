@@ -111,7 +111,11 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
     async clickButton(btn) {
       if (btn.frame === 0) {
         const r = await fm.evaluate(0, `JafPage.buttonRect(${q(btn.id)})`);
-        if (r && r.width > 0) { await sleep(150); await fm.click(r.x + r.width / 2, r.y + r.height / 2); return true; }
+        if (r && r.width > 0) {
+          await sleep(150);
+          await fm.clickChecked(0, `JafPage._u.deepAll(document, '[data-jaf-btn]').find(e => e.getAttribute('data-jaf-btn') === ${q(btn.id)})`, r.x + r.width / 2, r.y + r.height / 2);
+          return true;
+        }
       }
       return fm.evaluate(btn.frame, `JafPage.clickButton(${q(btn.id)})`);
     }

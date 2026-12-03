@@ -172,6 +172,31 @@ async function panelPagesChecks(tabs, store, base, out) {
   out.checks.panelPages = c;
 }
 
+// Job Site Accounts (accounts.js): Apply on a sign-in wall creates the
+// account the first time, signs in the next, and goes on to the form.
+async function accountChecks(tabs, runner, browserData, base, out) {
+  const c = {};
+  browserData.local.set({ accountsOn: true, accountEmail: 'taylor@example.com', accountPassword: 'Job-Sites-Only-42!' });
+  const waitState = (pred, ms = 60000) => until(async () => { const s = runner.state(); return pred(s) ? s : null; }, ms, 300);
+  for (const round of ['first', 'second']) {
+    const t = tabs.get(tabs.create(base + 'acct-start.html').id);
+    await loaded(t.view.webContents);
+    await sleep(300);
+    runner.start(t);
+    const s = await waitState(x => x.status === 'review' || x.status === 'stopped' || x.status === 'done');
+    c[round] = { url: t.view.webContents.getURL().replace(base, ''), steps: (s.steps || []).map(x => x.text).filter(x => /account|Signed in|sign/i.test(x)) };
+    runner.stop();
+    if (round === 'first') {
+      c.user = await t.frames.evaluate(0, 'localStorage.getItem("user")');
+      c.signins = null;
+    } else c.signins = await t.frames.evaluate(0, 'localStorage.getItem("signins")');
+    c.allSteps = (c.allSteps || []).concat((s.steps || []).map(x => x.text));
+  }
+  c.sites = Object.keys(browserData.local.get('accountSites').accountSites || {});
+  browserData.local.set({ accountsOn: false });
+  out.checks.accounts = c;
+}
+
 // Claude Code's control (agent.js), over real HTTP: the door checks, then a
 // three-page application driven only through refs from snapshot, a form in
 // an out-of-process iframe, and a password field it must refuse.
@@ -277,6 +302,7 @@ async function run({ tabs, store, runner, browser, worker, browserData }) {
     await browserChecks(tabs, browser, base, out);
     await panelPagesChecks(tabs, store, base, out);
     await agentChecks({ tabs, store, runner, worker, browserData }, base, out);
+    await accountChecks(tabs, runner, browserData, base, out);
     if (process.env.JOBBROWSER_SMOKE_SHOTS) {   // pictures of the extension pages, for a person to look at
       const dir = process.env.JOBBROWSER_SMOKE_SHOTS;
       const shoot = async (wc, name) => { await sleep(1200); const img = await wc.capturePage(); fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG()); };

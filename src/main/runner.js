@@ -5,9 +5,13 @@
 // was made on it, else the base resume) → decide → click Next with a real
 // mouse click → wait until the page settles → check it moved on.
 //
+// Sign-in and account pages: with Job Site Accounts on (accounts.js) it signs
+// in, or creates the account, with the person's saved email and default
+// password, then fills the page it lands on; otherwise it hands over.
+//
 // It stops and hands over (status 'review', the Continue button) at:
 //   the final page (a Submit button and no Next): it never submits
-//   sign-in, account creation, CAPTCHA, signature or attestation
+//   sign-in or account creation it could not finish, CAPTCHA, signature or attestation
 //   required fields it could not fill, low-confidence answers, AI failure
 //   page errors after Next, a page that cleared values, a page that did not
 //   move or did not finish loading
@@ -35,7 +39,7 @@ function parseAnswerBank(text) {
 }
 const pageKey = (u) => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, ''); } catch (_) { return String(u || ''); } };
 
-function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
+function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts }) {
   const { JafFill } = require(path.join(coreRoot, 'fill.js'));
   let st = { status: 'idle', steps: [], message: '' };
   let ctl = 'run', busy = false, run = null;
@@ -144,7 +148,14 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
     const withFrame = (frames) => frames.flatMap(fr => fr.fields.map(x => ({ ...x, frame: fr.frame })));
     const formFields = withFrame(await host.collect());
     if (scan.signals.password || (scan.buttons.some(b => b.kind === 'account') && formFields.length <= 4)) {
-      return set('review', 'Sign-in or account page: sign in yourself (JobBrowser never creates accounts or enters passwords), then press Continue.');
+      if (!accounts || !accounts.on()) return set('review', 'Sign-in or account page: sign in yourself, or turn on Job Site Accounts (Accounts menu), then press Continue.');
+      if (run.signIns >= 2) return set('review', 'Still on a sign-in page after signing in. Check it, then press Continue.');
+      run.signIns = (run.signIns || 0) + 1;
+      const r = await accounts.handle(tab, (text) => step(text));
+      if (!r.ok) return set('review', r.message);
+      step(r.created ? 'Account created and signed in' : 'Signed in', 'good');
+      if (!(await settle(tab.frames))) return set('review', 'The page after sign-in did not finish loading. Check it, then press Continue.');
+      return onePage(tab);
     }
 
     // The posting, for answers such as why this role: the grabbed one in
@@ -193,6 +204,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
       return set('review', 'Next did not move to a new page. Check it, then press Continue.');
     }
     run.page++;
+    run.signIns = 0;
     run.undo = [];
     run.uploads = [];
     return true;
@@ -251,6 +263,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report }) {
     continueAfterReview() {
       if (!run || busy) return;
       if (run.final) { set('done', 'Done. Submit it yourself when ready.'); return; }
+      run.signIns = 0;
       ctl = 'run';
       loop();
     }

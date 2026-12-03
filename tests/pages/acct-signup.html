@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Acme Careers - Create account</title></head><body>
+<h2>Create your candidate account</h2>
+<div><label for="fn">First name</label><input id="fn"></div>
+<div><label for="ln">Last name</label><input id="ln"></div>
+<div><label for="em">Email address</label><input id="em" type="email"></div>
+<div><label for="pw">Password</label><input id="pw" type="password"></div>
+<div><label for="pw2">Confirm password</label><input id="pw2" type="password"></div>
+<label><input id="tos" type="checkbox"> I agree to the Terms of Use and Privacy Policy</label>
+<p id="err" role="alert"></p>
+<button type="button" id="go">Create account</button>
+<script>
+document.getElementById('go').addEventListener('click', () => {
+  if (!fn.value || !ln.value || !em.value || !pw.value) { err.textContent = 'All fields are required.'; return; }
+  if (pw.value !== pw2.value) { err.textContent = 'Passwords do not match.'; return; }
+  if (!tos.checked) { err.textContent = 'Please accept the terms.'; return; }
+  localStorage.setItem('user', JSON.stringify({ email: em.value, pw: pw.value, name: fn.value + ' ' + ln.value }));
+  location.href = 'mp-step1.html';
+});
+</script></body></html>

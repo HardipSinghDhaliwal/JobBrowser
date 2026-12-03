@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('jbShell', {
   act: (action, payload) => ipcRenderer.invoke('jb:shell', { action: String(action), payload }),
   onState: on('jb:shell-state'),
   onApply: on('jb:apply-state'),
+  onAgent: on('jb:agent-state'),
   onFocusUrl: on('jb:focus-url'),
   onDownloads: on('jb:downloads'),
   onFindOpen: on('jb:find-open'),

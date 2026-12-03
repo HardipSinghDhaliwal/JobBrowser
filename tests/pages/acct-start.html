@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Acme Careers - Sign in</title></head><body>
+<h2>Sign in to apply</h2>
+<div><label for="em">Email</label><input id="em" type="email"></div>
+<div><label for="pw">Password</label><input id="pw" type="password"></div>
+<p id="err" role="alert"></p>
+<button type="button" id="go">Sign in</button> <a href="acct-signup.html">Create an account</a>
+<script>
+document.getElementById('go').addEventListener('click', () => {
+  const u = JSON.parse(localStorage.getItem('user') || 'null');
+  if (!u || u.email !== em.value) { err.textContent = 'No account found with that email.'; return; }
+  if (u.pw !== pw.value) { err.textContent = 'Incorrect password.'; return; }
+  localStorage.setItem('signins', String(Number(localStorage.getItem('signins') || 0) + 1));
+  location.href = 'mp-step1.html';
+});
+</script></body></html>

@@ -174,6 +174,7 @@ function pageLib() {
       return reaches ? { x, y, d } : { covered: hit ? `${kind(hit)} "${label(hit)}"` : 'nothing', d };
     },
     click(n) { get(n).click(); return true; },
+    el(n) { return get(n); },
     focus(n, clear) {
       const el = get(n);
       el.focus();

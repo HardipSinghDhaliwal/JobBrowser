@@ -11,8 +11,8 @@ module.exports = [
     languageOptions: { ecmaVersion: 'latest', sourceType: 'commonjs', globals: { ...globals.node } }
   },
   {
-    // pageLib() runs inside job pages (isolated world), sent as source.
-    files: ['src/main/agent-page.js'],
+    // pageLib() and authLib() run inside job pages (isolated world), sent as source.
+    files: ['src/main/agent-page.js', 'src/main/accounts.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } }
   },
   {

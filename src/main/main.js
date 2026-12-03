@@ -12,7 +12,7 @@
 // engine (vendor/jaf-core) is the same copy the extension ships.
 
 const path = require('path');
-const { app, session, safeStorage, Menu, clipboard } = require('electron');
+const { app, session, safeStorage, Menu, clipboard, BrowserWindow, ipcMain } = require('electron');
 const { registerPrivileged, serveOn } = require('./protocol');
 const { openStore } = require('./store');
 const { Bus } = require('./bus');
@@ -25,12 +25,14 @@ const { wireIpc } = require('./ipc');
 const { makeRunner } = require('./runner');
 const { makeBrowser } = require('./browser');
 const { makeAgent } = require('./agent');
+const { makeAccounts } = require('./accounts');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
 const UI = path.join(ROOT, 'src', 'ui');
 const PRELOAD_BRIDGE = path.join(ROOT, 'src', 'preload', 'bridge.js');
 const PRELOAD_SHELL = path.join(ROOT, 'src', 'preload', 'shell.js');
+const PRELOAD_ACCOUNTS = path.join(ROOT, 'src', 'preload', 'accounts.js');
 
 // Smoke test (tests/smoke.test.js): a throwaway profile directory, no network
 // for the worker, scripted checks, then quit. Never in a packaged build.
@@ -99,7 +101,8 @@ app.whenReady().then(async () => {
   const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT });
   store.onChanged.add((changes, areaName) => bus.emit('storage.onChanged', [changes, areaName]));
   worker = startWorker({ api, bus, store, extRoot: EXT, redirectBase: oauth.REDIRECT, offline: !!SMOKE || process.env.JOBBROWSER_OFFLINE === '1' });
-  runner = makeRunner({ tabs, store, worker, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
+  const accounts = makeAccounts({ data: browserData, store });
+  runner = makeRunner({ tabs, store, worker, accounts, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:apply-state', state); } });
   // Claude Code's control of the job tabs (agent.js): off unless turned on.
   agent = makeAgent({ tabs, runner, worker, store, data: browserData, userData: app.getPath('userData'),
@@ -137,6 +140,24 @@ app.whenReady().then(async () => {
     state: () => { tabs.shellState(); agent.push(); return runner.state(); }
   };
   wireIpc({ api, bus, tabs, extPages, shellActions });
+
+  // Job Site Accounts: one small window, the only page that can reach accounts.js.
+  let accountsWin = null;
+  const openAccounts = () => {
+    if (accountsWin && !accountsWin.isDestroyed()) { accountsWin.focus(); return; }
+    accountsWin = new BrowserWindow({ width: 480, height: 560, title: 'Job Site Accounts', parent: tabs.win, autoHideMenuBar: true,
+      webPreferences: { session: extSession, preload: PRELOAD_ACCOUNTS, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    accountsWin.webContents.on('will-navigate', (e) => e.preventDefault());
+    accountsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    accountsWin.loadURL('jb://app/accounts.html');
+  };
+  ipcMain.handle('jb:accounts', (event, req) => {
+    if (!accountsWin || accountsWin.isDestroyed() || event.sender !== accountsWin.webContents
+      || !String(event.senderFrame && event.senderFrame.url).startsWith('jb://app/accounts.html') || event.senderFrame.parent) throw new Error('not allowed');
+    if (req && req.action === 'save' && req.payload && typeof req.payload === 'object') return accounts.save(req.payload);
+    if (req && req.action === 'forget' && typeof req.payload === 'string') return accounts.forget(req.payload);
+    return accounts.view();
+  });
 
   // Browser shortcuts. Menu accelerators work whichever view has focus.
   // The History and Bookmarks menus are rebuilt when either changes.
@@ -189,6 +210,9 @@ app.whenReady().then(async () => {
     { label: 'Tab', submenu: [
       ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ label: `Tab ${n}`, accelerator: `CmdOrCtrl+${n}`, click: () => tabs.goTo(n - 1) })),
       { label: 'Last Tab', accelerator: 'CmdOrCtrl+9', click: () => tabs.goTo('last') }
+    ] },
+    { label: 'Accounts', submenu: [
+      { label: 'Job Site Accounts…', click: openAccounts }
     ] },
     { label: 'Claude', submenu: [
       { label: 'Let Claude Code Control Job Tabs', type: 'checkbox', checked: agent.state().on,

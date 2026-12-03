@@ -185,7 +185,7 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
       const off = await frameOffset(fm, frame).catch(() => null);
       const b = t.view.getBounds();
       const x = off && off.x + p.x, y = off && off.y + p.y;
-      if (off && x >= 0 && y >= 0 && x < b.width && y < b.height) { await fm.click(x, y); how = 'mouse click'; }
+      if (off && x >= 0 && y >= 0 && x < b.width && y < b.height) how = (await fm.clickChecked(frame, call('el', n), x, y)) === 'mouse' ? 'mouse click' : 'script click; the mouse click did not reach it';
     }
     if (how === 'script click') await fm.evaluate(frame, call('click', n));
     return `Clicked ${what} (${how}${p.covered ? `; it was covered by ${p.covered}` : ''}).`;

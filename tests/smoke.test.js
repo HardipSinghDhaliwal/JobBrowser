@@ -81,6 +81,7 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.ok(ag.frameRef, 'fields inside an iframe get frame refs');
   assert.match(ag.frameClick, /mouse click/, 'a real mouse click lands inside the out-of-process iframe');
   assert.deepStrictEqual(ag.frameState, { fn: 'Grace', err: 'Please complete all required fields.' });
+  assert.ok(ag.popup && ag.popupSnapshot, 'a pop-up window a job tab opens is listed and readable');
   assert.strictEqual(ag.unknown, true);
   assert.strictEqual(ag.closed, 'closed', 'turned off means nothing listens');
 

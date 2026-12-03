@@ -227,6 +227,13 @@ async function agentChecks({ tabs, store, runner, worker, browserData }, base, o
   const t = tabs.activeJob();
   const inner = (await t.frames.frames()).find(f => f.url.includes('localhost'));
   c.frameState = inner && await t.frames.evaluate(inner.frameId, '({ fn: fn.value, err: err.textContent })');
+  // A pop-up window (Indeed Apply opens one): listed, readable, closable.
+  await tool('open_tab', { url: base + 'popup.html' });
+  snap = (await tool('snapshot')).text;
+  const opened = /use tab (\d+)/.exec((await tool('click', { ref: ref(snap, /button "o"/) })).text);
+  c.popup = !!opened && (await tool('list_tabs')).text.includes(`[${opened[1]}] pop-up window from tab`);
+  c.popupSnapshot = opened && !(await tool('snapshot', { tab: Number(opened[1]) })).error;
+  if (opened) await tool('close_tab', { tab: Number(opened[1]) });
   c.unknown = (await tool('no_such_tool')).error;
   agent.close();
   c.closed = await fetch(url, { method: 'POST' }).then(() => 'open', () => 'closed');

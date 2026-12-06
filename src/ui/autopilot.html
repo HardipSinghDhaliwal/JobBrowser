@@ -9,7 +9,7 @@
   <header>
     <div>
       <h1>Autopilot</h1>
-      <p class="note">Finds IT jobs on company hiring sites (Greenhouse, Ashby, Lever), fills every application with your profile, and submits the ones with nothing left to answer.</p>
+      <p class="note">Finds IT jobs on the sites you pick below, fills every application with your profile, and submits the ones with nothing left to answer.</p>
     </div>
     <div class="applied"><b id="applied">0</b><span>applied</span></div>
   </header>
@@ -25,6 +25,17 @@
     <summary>Your answers and filters <span id="setupHint" class="warn"></span></summary>
     <p class="note">Name, contact, school and demographics come from your JobBrowser profile (Settings): <span id="profileLine"></span>. Fill in what applications ask that the profile doesn't have.</p>
     <form id="settings">
+      <fieldset class="sources">
+        <legend>Where to apply</legend>
+        <label class="row"><input type="checkbox" data-src="greenhouse"> Greenhouse</label>
+        <label class="row"><input type="checkbox" data-src="ashby"> Ashby</label>
+        <label class="row"><input type="checkbox" data-src="lever"> Lever</label>
+        <label class="row"><input type="checkbox" data-src="workable"> Workable</label>
+        <label class="row"><input type="checkbox" data-src="smartrecruiters"> SmartRecruiters</label>
+        <label class="row"><input type="checkbox" data-src="indeed"> Indeed</label>
+        <label class="row"><input type="checkbox" data-src="linkedin"> LinkedIn</label>
+        <p class="note warn" id="siteWarn" hidden>Indeed and LinkedIn don't allow automated applying in their terms and may limit or close your account. Indeed also caps applications per day and shows CAPTCHAs you'll need to tick.</p>
+      </fieldset>
       <div class="grid">
         <label>Current employer<input name="currentCompany" placeholder="e.g. Cisco"></label>
         <label>Current job title<input name="currentTitle" placeholder="e.g. IT Support Analyst"></label>

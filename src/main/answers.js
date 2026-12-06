@@ -15,6 +15,13 @@ const { STATE_NAMES } = require('./finder');
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Technologies an experience question may name. A Yes is given only when every one it names is on the resume.
+const SKILLS = ['help desk', 'helpdesk', 'desktop support', 'technical support', 'it support', 'troubleshoot', 'ticket', 'customer service', 'hardware',
+  'windows', 'macos', 'mac os', 'linux', 'active directory', 'entra', 'azure ad', 'microsoft 365', 'office 365', 'm365', 'outlook', 'teams', 'intune', 'sccm',
+  'jamf', 'servicenow', 'jira', 'zendesk', 'okta', 'google workspace', 'saml', 'sso', 'mfa', 'vpn', 'dns', 'dhcp', 'tcp/ip', 'networking', 'wi-fi', 'printer',
+  'imaging', 'reimag', 'onboarding', 'powershell', 'python', 'bash', 'aws', 'azure', 'gcp', 'vmware', 'citrix', 'security+', 'a+', 'network+', 'ios', 'android', 'mdm'];
+const skillsIn = (text) => { const t = String(text || '').toLowerCase(); return SKILLS.filter(k => t.includes(k)); };
+
 function values(profile = {}, ap = {}) {
   const p = profile, first = clean(p.legalFirstName || String(p.fullName || '').split(' ')[0]);
   const last = clean(p.legalLastName || String(p.fullName || '').split(' ').slice(-1)[0]);
@@ -36,7 +43,8 @@ function values(profile = {}, ap = {}) {
     gender: clean(p.gender || 'Male'), race: clean(p.race || ''), raceDetail: clean(ap.raceDetail || ''),
     pronouns: clean(ap.pronouns || ''), languages: clean(p.languages || 'English'),
     citizen: /citizen/i.test(String(p.workAuth || 'Citizen')), naturalBorn: ap.naturalBorn !== false,
-    howHeard: clean(ap.howHeard || 'Company careers website')
+    howHeard: clean(ap.howHeard || 'Company careers website'),
+    resumeSkills: skillsIn(String(profile.baseResumeTex || '') + ' ' + String(profile.resumeFacts || '') + ' ' + String(profile.certNames || ''))
   };
 }
 
@@ -113,9 +121,11 @@ function choiceRules(v) {
     [/highest level of education|education level|^degree/i, /Bachelor/i],
     [/how many years|years of (relevant |professional )?experience/i, (opts) => yearsOption(opts, Number(v.years))],
     [/how did you (hear|learn)|\bsource\b/i, [/Company (Website|Careers|Site)|Careers (site|page|website)/i, /Job Board/i, /Online|Website/i, /Other/i]],
-    [/acknowledge|agree|consent|confirm|certify|attest|privacy|arbitrat|read the|understand/i, /I agree|I understand|I acknowledge|I confirm|I will read|^Yes|Acknowledge|agree|accept|reviewed/i],
+    [/acknowledge|agree|consent|confirm|certify|attest|privacy|arbitrat|read the|understand|ai policy/i, /I agree|I understand|I acknowledge|I confirm|I will read|^Yes|Acknowledge|agree|accept|reviewed/i],
     [/do you (currently )?live in (?!california|the (sf |san francisco )?bay|ca\b)/i, /^No/i],
-    [/within \d+ miles|commut|on-?site|in-?office|in person|hybrid|relocat|travel|weekend|overtime|shift|18|of age|driver'?s? licen|background|drug|able to|willing|comfortable/i, /^Yes/i]
+    [/within \d+ miles|commut|on-?site|in-?office|in person|hybrid|relocat|travel|weekend|overtime|shift|18|of age|driver'?s? licen|background|drug|able to|willing|comfortable/i, /^Yes/i],
+    [/experience|familiar|proficien|have you (ever )?(used|supported|worked|administered|managed|configured|troubleshot|provided|deployed)|do you have/i,
+      (opts, q) => { const named = skillsIn(q); return named.length && named.every(k => v.resumeSkills.includes(k)) ? opts.find(o => /^(Yes|True)\b/i.test(o)) || null : null; }]
   ];
 }
 
@@ -135,7 +145,7 @@ function pickChoice(rules, q, opts) {
   const rule = rules.find(([re]) => re.test(q));
   if (!rule || rule[1] == null) return null;
   const pat = rule[1];
-  if (typeof pat === 'function') return pat(opts);
+  if (typeof pat === 'function') return pat(opts, q);
   const pats = Array.isArray(pat) ? pat : [pat];
   const norm = (o) => o.replace(/^True$/i, 'Yes').replace(/^False$/i, 'No');
   for (const re of pats) { const o = opts.find(x => re.test(norm(x))); if (o) return o; }

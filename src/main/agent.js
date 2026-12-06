@@ -470,6 +470,13 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
 
   return {
     state, push, key,
+    // In-process use of the same tools (Autopilot): resolves to the tool's text, throws its error.
+    async call(name, args) {
+      const r = await runTool(name, args);
+      const text = (r.content || []).map(c => c.text || '').join('\n');
+      if (r.isError) throw new Error(text);
+      return text;
+    },
     wanted: () => data.local.get('agentOn').agentOn === true,
     enable() { data.local.set({ agentOn: true }); return start(); },
     disable() { data.local.set({ agentOn: false }); stop(); },

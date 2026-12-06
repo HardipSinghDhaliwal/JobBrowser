@@ -26,6 +26,8 @@ const { makeRunner } = require('./runner');
 const { makeBrowser } = require('./browser');
 const { makeAgent } = require('./agent');
 const { makeAccounts } = require('./accounts');
+const { makeAutopilot } = require('./autopilot');
+const { makeGmailCode } = require('./gmailcode');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -33,6 +35,7 @@ const UI = path.join(ROOT, 'src', 'ui');
 const PRELOAD_BRIDGE = path.join(ROOT, 'src', 'preload', 'bridge.js');
 const PRELOAD_SHELL = path.join(ROOT, 'src', 'preload', 'shell.js');
 const PRELOAD_ACCOUNTS = path.join(ROOT, 'src', 'preload', 'accounts.js');
+const PRELOAD_AUTOPILOT = path.join(ROOT, 'src', 'preload', 'autopilot.js');
 
 // Smoke test (tests/smoke.test.js): a throwaway profile directory, no network
 // for the worker, scripted checks, then quit. Never in a packaged build.
@@ -159,6 +162,40 @@ app.whenReady().then(async () => {
     return accounts.view();
   });
 
+  // Autopilot: one window, the only page that can reach autopilot.js. Long runs are
+  // started and reported through 'jb:autopilot-state'; the call itself returns at once.
+  let autopilotWin = null;
+  const autopilot = makeAutopilot({ tabs, store, data: browserData, runner, agent, userData: app.getPath('userData'),
+    gmail: makeGmailCode({ store, data: browserData, oauth }),
+    report: (v) => { if (autopilotWin && !autopilotWin.isDestroyed()) autopilotWin.webContents.send('jb:autopilot-state', v); } });
+  const openAutopilot = () => {
+    if (autopilotWin && !autopilotWin.isDestroyed()) { autopilotWin.focus(); return; }
+    autopilotWin = new BrowserWindow({ width: 720, height: 820, title: 'Autopilot', autoHideMenuBar: true,
+      webPreferences: { session: extSession, preload: PRELOAD_AUTOPILOT, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    autopilotWin.webContents.on('will-navigate', (e) => e.preventDefault());
+    autopilotWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    autopilotWin.loadURL('jb://app/autopilot.html');
+    autopilot.importOnce();
+  };
+  const AUTOPILOT_ACTIONS = {
+    view: () => autopilot.view(),
+    saveSettings: (p) => (p && typeof p === 'object' && !Array.isArray(p) ? autopilot.saveSettings(p) : autopilot.view()),
+    findAndApply: () => { autopilot.findAndApply().catch(() => {}); return autopilot.view(); },
+    submitReady: () => { autopilot.submitReady().catch(() => {}); return autopilot.view(); },
+    submitOne: (id) => { if (typeof id === 'string') autopilot.submitOne(id).catch(() => {}); return autopilot.view(); },
+    skip: (id) => (typeof id === 'string' ? autopilot.skip(id) : autopilot.view()),
+    markDone: (id) => (typeof id === 'string' ? autopilot.markDone(id) : autopilot.view()),
+    open: (id) => (typeof id === 'string' ? autopilot.open(id) : autopilot.view()),
+    stop: () => autopilot.stop(),
+    clearDone: () => autopilot.clearDone()
+  };
+  ipcMain.handle('jb:autopilot', (event, req) => {
+    if (!autopilotWin || autopilotWin.isDestroyed() || event.sender !== autopilotWin.webContents
+      || !String(event.senderFrame && event.senderFrame.url).startsWith('jb://app/autopilot.html') || event.senderFrame.parent) throw new Error('not allowed');
+    const fn = req && Object.prototype.hasOwnProperty.call(AUTOPILOT_ACTIONS, req.action) ? AUTOPILOT_ACTIONS[req.action] : AUTOPILOT_ACTIONS.view;
+    return fn(req && req.payload);
+  });
+
   // Browser shortcuts. Menu accelerators work whichever view has focus.
   // The History and Bookmarks menus are rebuilt when either changes.
   const tabWc = () => { const t = activeTab(); return t && t.view.webContents; };
@@ -210,6 +247,9 @@ app.whenReady().then(async () => {
     { label: 'Tab', submenu: [
       ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ label: `Tab ${n}`, accelerator: `CmdOrCtrl+${n}`, click: () => tabs.goTo(n - 1) })),
       { label: 'Last Tab', accelerator: 'CmdOrCtrl+9', click: () => tabs.goTo('last') }
+    ] },
+    { label: 'Autopilot', submenu: [
+      { label: 'Open Autopilot…', accelerator: 'CmdOrCtrl+Shift+A', click: openAutopilot }
     ] },
     { label: 'Accounts', submenu: [
       { label: 'Job Site Accounts…', click: openAccounts }

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Autopilot</title>
+<link rel="stylesheet" href="autopilot.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Autopilot</h1>
+      <p class="note">Finds IT jobs on company hiring sites (Greenhouse, Ashby, Lever), fills every application with your profile, and submits the ones with nothing left to answer.</p>
+    </div>
+    <div class="applied"><b id="applied">0</b><span>applied</span></div>
+  </header>
+
+  <section class="go">
+    <button id="go" class="primary">Find &amp; Apply</button>
+    <button id="submitReady">Submit ready (<span id="readyCount">0</span>)</button>
+    <button id="stop" class="quiet" hidden>Stop</button>
+    <div class="status"><div id="message" aria-live="polite">Ready.</div><div id="progress" class="note"></div></div>
+  </section>
+
+  <details id="setup">
+    <summary>Your answers and filters <span id="setupHint" class="warn"></span></summary>
+    <p class="note">Name, contact, school and demographics come from your JobBrowser profile (Settings): <span id="profileLine"></span>. Fill in what applications ask that the profile doesn't have.</p>
+    <form id="settings">
+      <div class="grid">
+        <label>Current employer<input name="currentCompany" placeholder="e.g. Cisco"></label>
+        <label>Current job title<input name="currentTitle" placeholder="e.g. IT Support Analyst"></label>
+        <label>GPA (if asked)<input name="gpa" placeholder="e.g. 3.5"></label>
+        <label>Race, if a form splits it<input name="raceDetail" placeholder="e.g. South Asian"></label>
+        <label>Pronouns<input name="pronouns" placeholder="e.g. He/him"></label>
+        <label>Minimum pay ($/hour)<input name="minHourly" type="number" min="0" step="1"></label>
+        <label>Applications per run<input name="batchSize" type="number" min="1" max="100"></label>
+        <label class="row"><input name="remoteOk" type="checkbox"> Include remote (US) jobs</label>
+        <label class="row"><input name="naturalBorn" type="checkbox"> U.S. citizen by birth (if asked)</label>
+        <label class="row"><input name="autoSubmit" type="checkbox"> Submit automatically when nothing is left to answer</label>
+      </div>
+      <label>Cities (comma separated)<textarea name="areas" rows="2"></textarea></label>
+      <label>Hiring boards to search (blank = built-in list of ~120 companies) <textarea name="boards" rows="2" placeholder="greenhouse:stripe ashby:openai lever:palantir"></textarea></label>
+      <div class="buttons"><span id="saved" aria-live="polite"></span><button type="submit">Save</button></div>
+    </form>
+  </details>
+
+  <div class="tabs" role="tablist">
+    <button data-filter="active" class="on">In progress</button>
+    <button data-filter="submitted">Submitted</button>
+    <button data-filter="skipped">Skipped</button>
+    <button id="clearDone" class="quiet">Clear finished</button>
+  </div>
+  <ul id="jobs"></ul>
+  <p id="empty" class="note">No jobs yet. Press Find &amp; Apply.</p>
+  <script src="autopilot.js"></script>
+</body>
+</html>

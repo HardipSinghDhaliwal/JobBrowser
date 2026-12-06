@@ -71,7 +71,7 @@ test('finder: scan uses the boards, filters, and skips history', async () => {
 const profile = { fullName: 'Pat Example', legalFirstName: 'Pat', legalLastName: 'Example', email: 'pat@example.com', phone: '555-0100',
   streetAddress: '1 Main St', city: 'Fremont ', state: 'CA', zipCode: '94538', salary: '85000', yearsExp: '3',
   institutionName: 'California State University, Fresno', major: 'Computer Science', graduationYear: '2024', gender: 'Male', race: 'Asian', workAuth: 'Citizen' };
-const v = answers.values(profile, { currentCompany: 'Acme Corp', raceDetail: 'South Asian', gpa: '3.5' });
+const v = answers.values({ ...profile, baseResumeTex: 'Help desk support: Windows 10/11, Active Directory, Microsoft 365, Intune, ServiceNow tickets.' }, { currentCompany: 'Acme Corp', raceDetail: 'South Asian', gpa: '3.5' });
 
 test('answers: values come from the profile, trimmed (no "Fremont , CA")', () => {
   assert.strictEqual(v.city, 'Fremont');
@@ -93,7 +93,9 @@ test('answers: choice rules pick the right option', () => {
   assert.strictEqual(pick('Are you Hispanic/Latino?', ['Yes', 'No', 'Decline']), 'No');
   assert.strictEqual(pick('How many years of experience do you have in IT support?', ['Fewer than 2', '2–5', '5–7']), '2–5');
   assert.strictEqual(pick('Do you live in Virginia?', ['Yes', 'No']), 'No');
-  assert.strictEqual(pick('Do you have experience with Windows? ', ['True', 'False']), null);
+  assert.strictEqual(pick('Do you have experience with Windows and Active Directory?', ['True', 'False']), 'True');
+  assert.strictEqual(pick('Have you configured SSO/SAML and ScriptRunner?', ['Yes', 'No']), null);
+  assert.strictEqual(pick('Do you have experience with Kubernetes?', ['Yes', 'No']), null);
   assert.strictEqual(pick('How would you describe your sexual orientation?', ['A', 'B']), null);
   assert.strictEqual(pick('Please read the arbitration agreement below', ['I will read the arbitration agreement below.']), 'I will read the arbitration agreement below.');
 });
@@ -106,4 +108,18 @@ test('answers: wrong values left by the filler are recognised', () => {
   assert.ok(hit('Current or Most Recent Company', 'Some Other Inc.'));
   assert.ok(!hit('Current or Most Recent Company', 'Acme Corp'));
   assert.strictEqual(hit('Location (City)', 'Fremont , CA')[2]('Fremont , CA'), 'Fremont, CA');
+});
+
+test('finder: only the switched-on sources are searched; Workable and SmartRecruiters normalise', async () => {
+  const asked = [];
+  const fake = async (url) => { asked.push(url); return { ok: true, json: async () => ({ jobs: [], content: [] }) }; };
+  await finder.scan({ boards: ['greenhouse:a', 'ashby:b', 'lever:c', 'workable:d'], sources: ['ashby', 'workable'] }, [], fake);
+  assert.deepStrictEqual(asked.map(u => new URL(u).hostname).sort(), ['api.ashbyhq.com', 'apply.workable.com']);
+  const w = finder.normalize('workable', 'acme', { shortcode: 'AB1', title: 'IT Support Engineer', city: 'San Jose', state: 'California', country: 'United States', url: 'https://apply.workable.com/acme/j/AB1', description: '<p>Hi</p>' });
+  assert.strictEqual(w.applyUrl, 'https://apply.workable.com/acme/j/AB1/apply/');
+  assert.strictEqual(w.location, 'San Jose, California, United States');
+  const r = finder.normalize('smartrecruiters', 'Acme', { id: '7', uuid: 'u-7', name: 'Help Desk Analyst', company: { name: 'Acme Inc' }, location: { city: 'Fremont', region: 'CA', country: 'us', remote: false } });
+  assert.strictEqual(r.company, 'Acme Inc');
+  assert.strictEqual(r.location, 'Fremont, CA, US');
+  assert.ok(finder.SOURCES.includes('indeed') && finder.SOURCES.includes('linkedin'));
 });

@@ -58,14 +58,20 @@ function row(j, busy) {
 
 function fillForm(s) {
   const f = $('settings');
-  for (const [k, v] of Object.entries(s)) { const i = f.elements[k]; if (!i) continue; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; }
+  for (const [k, v] of Object.entries(s)) { const i = f.elements[k]; if (!i || !i.name) continue; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; }
+  const on = new Set(String(s.sources || '').split(','));
+  for (const c of document.querySelectorAll('[data-src]')) c.checked = on.has(c.dataset.src);
+  siteWarn();
   formFilled = true;
 }
+function siteWarn() { $('siteWarn').hidden = ![...document.querySelectorAll('[data-src=indeed],[data-src=linkedin]')].some(c => c.checked); }
+for (const c of document.querySelectorAll('[data-src]')) c.addEventListener('change', siteWarn);
 
 $('settings').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target, out = {};
   for (const i of f.elements) if (i.name) out[i.name] = i.type === 'checkbox' ? i.checked : i.value;
+  out.sources = [...document.querySelectorAll('[data-src]')].filter(c => c.checked).map(c => c.dataset.src).join(',');
   render(await A.saveSettings(out));
   $('saved').textContent = 'Saved.';
   setTimeout(() => { $('saved').textContent = ''; }, 2000);

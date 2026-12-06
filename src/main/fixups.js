@@ -35,14 +35,17 @@ function makeFixups(call) {
     if (i < 0) return null;
     for (const x of pageLines.slice(i + 1, i + 4)) {
       if (/^(required|\*)$/i.test(x)) continue;
-      return /^(Select\.\.\.|Start typing|Search|Locate me)/i.test(x);
+      return /^(Select\.\.\.|Select an option|Start typing|Search|Locate me)/i.test(x);
     }
     return null;
   }
 
   async function pickFromList(tab, ref, typed, choose) {
     await act('click', { tab, ref }); await sleep(600);
-    if (typed) { await act('type', { tab, ref, text: typed }); await sleep(2200); } else await sleep(900);
+    if (typed) {
+      const box = (await snap(tab)).find(l => /textbox "Search to select/.test(l));   // Indeed: a separate search box
+      await act('type', { tab, ref: box ? refOf(box) : ref, text: typed }); await sleep(2200);
+    } else await sleep(900);
     const opts = (await snap(tab)).map(l => RE.option.exec(l)).filter(Boolean).map(m => ({ ref: m[1], text: m[2].replace(/ selected$/, '') }));
     const want = choose(opts.map(o => o.text));
     const o = want && opts.find(x => x.text === want);
@@ -63,7 +66,7 @@ function makeFixups(call) {
     for (const l of lines) {
       const m = RE.text.exec(l); if (!m) continue;
       const [, ref, label, val, rest] = m;
-      if (/search|i'm looking for|security code/i.test(label) || BOT_CHECK.test(label)) { if (BOT_CHECK.test(label)) todo.push('Bot check: ' + label); continue; }
+      if (/search|i'm looking for|security code|^select\.\.\.$/i.test(label) || BOT_CHECK.test(label)) { if (BOT_CHECK.test(label)) todo.push('Bot check: ' + label); continue; }
       if (val.length > 120) { essays.push(bare(label)); continue; }
       const wrong = rules.wrong.find(([re, bad]) => re.test(label) && bad(val));
       if (wrong) { const nv = typeof wrong[2] === 'function' ? wrong[2](val) : wrong[2]; if (nv) { await act('type', { tab, ref, text: nv }); changes.push(bare(label)); } continue; }
@@ -102,7 +105,7 @@ function makeFixups(call) {
     if (runs.some(r => r.length > 1 && !r.some(o => o.on))) {
       const pageNow = (await text(tab)).split('\n').map(x => x.trim()).filter(Boolean);
       for (const opts of runs) {
-        if (opts.length < 2 || opts.some(o => o.on)) continue;
+        if (opts.length < 2 || opts.some(o => o.on) || opts.every(o => o.text === opts[0].text)) continue;   // LinkedIn names radios by the question: linkedin.js
         const i = pageNow.indexOf(opts[0].text);
         const q = i > 0 ? pageNow[i - 1] : '';
         const want = q && pickChoice(rules.choice, q, opts.map(o => o.text));
@@ -139,13 +142,19 @@ function makeFixups(call) {
       if (want) { await act('select_option', { tab, ref: m[1], option: want }); changes.push(bare(m[2]).slice(0, 60)); }
     }
 
-    // Type-to-search dropdowns (Greenhouse / Ashby).
+    // Type-to-search dropdowns (Greenhouse / Ashby). Answering one can reveal the next
+    // (race appears only after Hispanic/Latino = No), so look again until nothing new shows up.
+    const seenQ = new Set();
+    for (let pass = 0; pass < 3; pass++) {
     lines = await snap(tab);
     const page = (await text(tab)).split('\n').map(x => x.trim()).filter(Boolean);
+    let fresh = 0;
     for (const l of lines) {
       const m = RE.combo.exec(l); if (!m) continue;
       const [, ref, label, val] = m;
       const q = bare(label);
+      if (seenQ.has(q)) continue;
+      seenQ.add(q); fresh++;
       if (val && !/^(select|start typing)/i.test(val)) continue;
       if (/^start typing/i.test(q)) {                                  // Ashby location
         if (!val) { const got = await pickFromList(tab, ref, `${v.city}, ${v.stateName}`, (os) => os.find(o => o.toLowerCase().startsWith(v.city.toLowerCase()))); if (got) changes.push('Location'); }
@@ -164,6 +173,9 @@ function makeFixups(call) {
       else if (rules.choice.some(([re]) => re.test(q))) got = await pickFromList(tab, ref, '', (os) => pickChoice(rules.choice, q, os));
       if (got) changes.push(q.slice(0, 60));
       else if (/required/.test(l) && !/sexual orientation|transgender/i.test(q)) todo.push(q.slice(0, 100));
+    }
+    if (!fresh) break;
+    await sleep(800);
     }
     return { changes, todo: [...new Set(todo)], essays };
   }

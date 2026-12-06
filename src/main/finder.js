@@ -1,6 +1,7 @@
 // finder.js — live job postings from company hiring boards, filtered for the person.
 //
-// Reads the public job-board APIs of Greenhouse, Lever and Ashby (only open
+// Reads the public job-board APIs of Greenhouse, Lever, Ashby, Workable and
+// SmartRecruiters (only open
 // postings are listed there, so nothing is stale), turns every posting into
 // one shape, and keeps the ones that fit:
 //   title   an IT / support role, not senior, manager, intern or unrelated
@@ -30,10 +31,14 @@ const DEFAULT_BOARDS = [
   'ashby:openrouter', 'ashby:outset', 'ashby:roboflow', 'ashby:ramp', 'ashby:linear', 'ashby:runway',
   'ashby:elevenlabs', 'ashby:deel', 'ashby:vanta', 'ashby:harvey', 'ashby:decagon', 'ashby:sierra', 'ashby:modal',
   'ashby:supabase', 'ashby:posthog', 'ashby:glean', 'ashby:writer', 'ashby:whatnot', 'ashby:livekit', 'ashby:sequoia',
-  'lever:palantir', 'lever:matterport', 'lever:SimbeRobotics', 'lever:firstup'
+  'lever:palantir', 'lever:matterport', 'lever:SimbeRobotics', 'lever:firstup',
+  'workable:huggingface', 'workable:remote', 'workable:vimeo', 'smartrecruiters:Visa', 'smartrecruiters:ServiceNow', 'smartrecruiters:WesternDigital', 'smartrecruiters:BoschGroup'
 ];
 
-const FIT = /\b(IT|Help ?desk|Desktop|Service Desk|End[- ]User|Workplace (Tech|Engineer|Support)|Deskside|Technical Support|IT Support|IT Operations|Systems? Administrator|Corporate Engineer|IT Engineer|IT Specialist|IT Technician|Support Engineer|Support Specialist|Support Technician|Data Center Tech)/i;
+// Every source Autopilot can use. Indeed and LinkedIn are searched in a tab (indeed.js / linkedin.js), the rest through their public APIs here.
+const SOURCES = ['greenhouse', 'ashby', 'lever', 'workable', 'smartrecruiters', 'indeed', 'linkedin'];
+
+const FIT = /\b(IT|Information Technology|(Service|Operations|Field|Computer|Network|Deskside) Technician|Help ?desk|Desktop|Service Desk|End[- ]User|Workplace (Tech|Engineer|Support)|Deskside|Technical Support|IT Support|IT Operations|Systems? Administrator|Corporate Engineer|IT Engineer|IT Specialist|IT Technician|Support Engineer|Support Specialist|Support Technician|Data Center Tech)/i;
 const NOPE = /\b(Senior|Sr\.?|Staff|Principal|Manager|Director|Lead|Head|Architect|Intern(ship)?|Security|Sales|Software Engineer|Data (Scientist|Engineer)|Product (Manager|Designer)|Designer|Marketing|Finance|Legal|Recruit|Account (Executive|Manager)|German|French|Spanish|Japanese|Mandarin|Korean|Billing|Customer Support|Customer Service|Customer Success|Internal Controls?|Audit(or)?|Compliance|Risk|Producer|Business Systems|Vendor|Sales Engineer|Solutions Engineer|Backend|Frontend|Full[- ]?Stack|Developer|Machine Learning|Research(er)?)\b/i;
 const ABROAD = /India|Ireland|United Kingdom|\bUK\b|London|Dublin|Colombia|Australia|Sydney|Canada|Toronto|Montreal|Germany|Berlin|Singapore|Japan|Tokyo|Brazil|Mexico|Poland|Israel|Netherlands|Amsterdam|France|Paris|Spain|Philippines|Manila|Argentina|EMEA|APAC|LATAM|Ontario|British Columbia|Quebec|Alberta|Vancouver/i;
 const INTERNAL = /internal candidates only|appl(y|ied) with your [A-Za-z]+ email|current (SpaceX )?employees only|as an employee of [A-Za-z]+, it is expected/i;
@@ -76,11 +81,25 @@ function normalize(ats, board, j) {
     return { id: `lever:${board}:${j.id}`, ats, board, company: board, title: String(j.text).trim(), location: (j.categories && j.categories.location) || '',
       url: j.hostedUrl, applyUrl: j.hostedUrl + '/apply', pay: sr ? `$${sr.min}-$${sr.max} ${sr.interval || ''}` : null, hourly: payPerHour(sr), description: text.slice(0, 6000) };
   }
+  if (ats === 'workable') {
+    const loc = [j.city, j.state, j.country, j.telecommuting ? 'Remote' : ''].filter(Boolean).join(', ');
+    return { id: `workable:${board}:${j.shortcode}`, ats, board, company: board, title: String(j.title).trim(), location: loc,
+      url: j.url, applyUrl: String(j.url).replace(/\/?$/, '/apply/'), pay: null, hourly: null, description: stripHtml(j.description || '').slice(0, 6000) };
+  }
+  if (ats === 'smartrecruiters') {
+    const l = j.location || {};
+    const loc = [l.city, l.region, l.country === 'us' ? 'US' : l.country, l.remote ? 'Remote' : ''].filter(Boolean).join(', ');
+    return { id: `smartrecruiters:${board}:${j.id}`, ats, board, company: (j.company && j.company.name) || board, title: String(j.name).trim(), location: loc,
+      url: `https://jobs.smartrecruiters.com/${board}/${j.id}`, applyUrl: `https://jobs.smartrecruiters.com/oneclick-ui/company/${board}/publication/${j.uuid || j.id}`, pay: null, hourly: null, description: '' };
+  }
   const comp = j.compensation && (j.compensation.compensationTierSummary || j.compensation.scrapeableCompensationSalarySummary);
   return { id: `ashby:${board}:${j.id}`, ats, board, company: board, title: String(j.title).trim(),
     location: [j.location, j.isRemote ? 'Remote' : ''].filter(Boolean).join(' '), url: j.jobUrl, applyUrl: j.jobUrl + '/application',
     pay: comp || null, hourly: payPerHour(comp), description: String(j.descriptionPlain || '').slice(0, 6000) };
 }
+
+// Title alone: an IT / support role, not senior, manager or unrelated.
+const titleFits = (title, cfg = {}) => (cfg.include ? new RegExp(cfg.include, 'i') : FIT).test(title) && !(cfg.exclude ? new RegExp(cfg.exclude, 'i') : NOPE).test(title);
 
 // cfg: { minHourly, areas: [ 'San Francisco', … ], remoteOk, include, exclude }
 function fits(job, cfg = {}) {
@@ -120,13 +139,16 @@ async function fetchBoard(spec, fetchImpl = fetch) {
     if (ats === 'greenhouse') return ((await getJson(`https://boards-api.greenhouse.io/v1/boards/${board}/jobs?content=true`, fetchImpl)).jobs || []).map(j => normalize(ats, board, j));
     if (ats === 'lever') return ((await getJson(`https://api.lever.co/v0/postings/${board}?mode=json`, fetchImpl)) || []).map(j => normalize(ats, board, j));
     if (ats === 'ashby') return ((await getJson(`https://api.ashbyhq.com/posting-api/job-board/${board}?includeCompensation=true`, fetchImpl)).jobs || []).map(j => normalize(ats, board, j));
+    if (ats === 'workable') return ((await getJson(`https://apply.workable.com/api/v1/widget/accounts/${board}?details=true`, fetchImpl)).jobs || []).map(j => normalize(ats, board, j));
+    if (ats === 'smartrecruiters') return ((await getJson(`https://api.smartrecruiters.com/v1/companies/${board}/postings?limit=100`, fetchImpl)).content || []).map(j => normalize(ats, board, j));
   } catch (_) { /* a missing or moved board is skipped */ }
   return [];
 }
 
 // → { jobs: [fitting, new], seen, skipped: { why: count } }
 async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () => {}) {
-  const boards = (cfg.boards && cfg.boards.length ? cfg.boards : DEFAULT_BOARDS);
+  const on = cfg.sources ? new Set(cfg.sources) : null;   // which hiring systems are switched on
+  const boards = (cfg.boards && cfg.boards.length ? cfg.boards : DEFAULT_BOARDS).filter(b => !on || on.has(String(b).split(':')[0]));
   const out = [], skipped = {};
   let seen = 0, done = 0;
   const queue = [...boards];
@@ -147,4 +169,4 @@ async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () =
   return { jobs: out, seen, skipped };
 }
 
-module.exports = { scan, fetchBoard, normalize, fits, payPerHour, sameJob, DEFAULT_BOARDS, STATE_NAMES, INTERNAL };
+module.exports = { scan, fetchBoard, normalize, fits, titleFits, payPerHour, sameJob, DEFAULT_BOARDS, STATE_NAMES, INTERNAL, SOURCES };

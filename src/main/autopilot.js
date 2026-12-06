@@ -10,6 +10,9 @@
 //                  is read from Gmail (gmailcode.js); a missing answer is fixed
 //                  once; a CAPTCHA goes to the person.
 //   Auto-submit    (setting) does the second step by itself for Ready jobs.
+//   Sources        (setting) which sites to use: the hiring systems' public boards
+//                  (finder.js) and, only if switched on, Indeed and LinkedIn (indeed.js,
+//                  linkedin.js), which ban automation in their terms.
 //
 // Everything is kept in the encrypted browser store (browser.bin): settings,
 // the job list and the full history of applications, so a restart picks up
@@ -23,20 +26,25 @@ const { powerSaveBlocker } = require('electron');
 const finder = require('./finder');
 const answers = require('./answers');
 const { makeFixups } = require('./fixups');
+const { makeIndeed } = require('./indeed');
+const { makeLinkedIn } = require('./linkedin');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const AREAS = ['San Francisco', 'Bay Area', 'San Jose', 'Oakland', 'Palo Alto', 'Mountain View', 'Sunnyvale', 'Santa Clara', 'Fremont',
   'San Mateo', 'Redwood City', 'Menlo Park', 'Foster City', 'Emeryville', 'Pleasanton', 'San Ramon', 'Hayward', 'Berkeley', 'Milpitas', 'Newark'];
 const DEFAULTS = { currentCompany: '', currentTitle: '', gpa: '', raceDetail: '', pronouns: '', naturalBorn: true, minHourly: 30,
-  batchSize: 30, areas: AREAS.join(', '), remoteOk: true, autoSubmit: false, boards: '' };
+  batchSize: 30, areas: AREAS.join(', '), remoteOk: true, autoSubmit: false, boards: '', sources: 'greenhouse,ashby,lever,workable,smartrecruiters' };
 const KEEP = 400;   // history rows kept in full
 
 const pickKnown = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k in DEFAULTS));
 
 function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, report }) {
-  const fix = makeFixups((name, args) => agent.call(name, args));
+  const call = (name, args) => agent.call(name, args);
+  const fix = makeFixups(call);
+  const sites = { indeed: makeIndeed(call, fix), linkedin: makeLinkedIn(call, fix) };   // sources searched and applied in a tab
   let st = { status: 'idle', message: '', progress: '' };
   let stopping = false, blocker = null, running = false;
+  const limits = {};   // sources that hit a daily limit during this run
 
   const get = (k, d) => { const v = data.local.get(k)[k]; return v == null ? d : v; };
   const settings = () => ({ ...DEFAULTS, ...get('autopilotSettings', {}) });
@@ -94,8 +102,27 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     return runner.state();
   }
 
+  // Indeed / LinkedIn: their own page-by-page flow (indeed.js, linkedin.js) in a tab of its own.
+  async function prepareSite(job) {
+    const opened = await call('open_tab', { url: job.url });
+    const tab = Number((/Tab (\d+)/.exec(opened) || [])[1]);
+    if (!tab) throw new Error('could not open the job');
+    update(job.id, { tab });
+    const { v, rules } = ruleset();
+    const r = await sites[job.ats].prepare(job, tab, v, rules);
+    const known = history().some(h => finder.sameJob(h, { ...job, company: r.company || job.company, title: r.title || job.title }));
+    if (known && r.status !== 'submitted') { r.status = 'skipped'; r.note = 'Already applied.'; }
+    else if (r.title && r.status !== 'submitted' && !finder.titleFits(r.title)) { r.status = 'skipped'; r.note = `Not a fit once opened: ${r.title}.`; }
+    if (r.limit) limits[job.ats] = true;
+    update(job.id, { status: r.status, note: r.note || '', todo: r.todo || [], changes: r.changes || [], company: r.company || job.company,
+      title: r.title || job.title, location: r.location || job.location, at: r.status === 'submitted' ? new Date().toISOString() : job.at });
+    if (r.status === 'submitted') logApplied({ ...job, ...r });
+    if (r.status === 'skipped') await call('close_tab', { tab }).catch(() => {});
+  }
+
   async function prepare(job) {
     update(job.id, { status: 'filling', note: '' });
+    if (sites[job.ats]) return prepareSite(job);
     const opened = await agent.call('open_tab', { url: job.applyUrl });
     const tab = Number((/Tab (\d+)/.exec(opened) || [])[1]);
     if (!tab) throw new Error('could not open the application');
@@ -134,6 +161,12 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     if (!job || !job.tab || !tabs.get(job.tab)) { update(id, { status: 'needs-you', note: 'Its tab was closed: run it again.' }); return; }
     update(id, { status: 'submitting', note: '' });
     await agent.call('switch_tab', { tab: job.tab });
+    if (sites[job.ats]) {
+      const r = await sites[job.ats].submit(job.tab);
+      if (r.result === 'submitted') { update(id, { status: 'submitted', note: '', at: new Date().toISOString() }); logApplied(job); await call('close_tab', { tab: job.tab }).catch(() => {}); }
+      else update(id, { status: 'needs-you', note: r.detail || { captcha: 'A CAPTCHA is showing: tick it in the tab, then press Submit.', none: 'No Submit button found.' }[r.result] || 'The site did not confirm it. Check the tab.' });
+      return;
+    }
     const { rules } = ruleset();
     let r = await fix.submit(job.tab);
     for (let round = 0; round < 3 && r.result !== 'submitted'; round++) {
@@ -194,17 +227,38 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
         importHistory();
         const s = settings();
         set('finding', 'Looking for new jobs on company hiring boards…');
+        const on = s.sources.split(',').map(x => x.trim()).filter(x => finder.SOURCES.includes(x));
         const cfg = { minHourly: s.minHourly, remoteOk: s.remoteOk, areas: s.areas.split(',').map(x => x.trim()).filter(Boolean),
-          boards: s.boards.split(/[\s,]+/).filter(x => /^(greenhouse|lever|ashby):\S+$/.test(x)) };
+          sources: on.filter(x => !sites[x]), boards: s.boards.split(/[\s,]+/).filter(x => /^(greenhouse|lever|ashby|workable|smartrecruiters):\S+$/.test(x)) };
         const known = [...history(), ...jobs().filter(j => j.status !== 'skipped')];
-        const found = await finder.scan(cfg, known, fetch, (d, n) => set('finding', 'Looking for new jobs on company hiring boards…', `${d}/${n} boards`));
-        const fresh = found.jobs.slice(0, Math.max(1, s.batchSize));
+        const found = cfg.sources.length ? await finder.scan(cfg, known, fetch, (d, n) => set('finding', 'Looking for new jobs on company hiring boards…', `${d}/${n} boards`))
+          : { jobs: [], seen: 0 };
+        for (const k of Object.keys(limits)) delete limits[k];
+        const siteOn = on.filter(x => sites[x]);
+        if (siteOn.length && !stopping) {
+          const work = Number((/Tab (\d+)/.exec(await call('open_tab', { url: 'about:blank' })) || [])[1]);
+          for (const name of siteOn) {
+            if (stopping) break;
+            const r = await sites[name].search(cfg, work, (p) => set('finding', 'Searching ' + name + '…', p));
+            for (const j of r.jobs) if (!known.some(h => finder.sameJob(h, j)) && !found.jobs.some(o => o.id === j.id)) found.jobs.push(j);
+            found.seen += r.jobs.length;
+            if (r.blocked) set('finding', `${name} asked for a verification check; it stopped searching there.`);
+          }
+          await call('close_tab', { tab: work }).catch(() => {});
+        }
+        // Mix the sources so one site doesn't fill the whole batch.
+        const bySrc = {};
+        for (const j of found.jobs) (bySrc[j.ats] = bySrc[j.ats] || []).push(j);
+        const mixed = [];
+        for (let i = 0; mixed.length < found.jobs.length; i++) for (const k of Object.keys(bySrc)) if (bySrc[k][i]) mixed.push(bySrc[k][i]);
+        const fresh = mixed.slice(0, Math.max(1, s.batchSize));
         saveJobs([...jobs().filter(j => !['skipped', 'submitted'].includes(j.status) || Date.now() - Date.parse(j.at || 0) < 864e5),
           ...fresh.map(j => ({ ...j, status: 'queued', description: (j.description || '').slice(0, 4000) }))]);
         let i = 0;
         for (const j of jobs().filter(x => x.status === 'queued')) {
           if (stopping) break;
-          set('filling', `Filling ${++i} of ${fresh.length}: ${j.title} at ${j.company}`);
+          if (limits[j.ats]) { update(j.id, { status: 'skipped', note: `${j.ats} daily limit reached; it will be tried next run.` }); continue; }
+          set('filling', `Filling ${++i} of ${fresh.length}: ${j.title}${j.company ? ' at ' + j.company : ''}`);
           try { await prepare(j); } catch (e) { update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
         }
         if (s.autoSubmit && !stopping) await submitReady();

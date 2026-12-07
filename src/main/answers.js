@@ -51,6 +51,7 @@ function values(profile = {}, ap = {}) {
 // Text boxes (only empty ones are filled, except the fixes in WRONG).
 function textRules(v) {
   return [
+    [/(meet|match)(es)? your (salary |pay )?expectations|compensation .*meet|pay range match/i, 'Yes'],
     [/hourly|per hour|hour(ly)? rate/i, v.hourly],
     [/salary|compensation|pay expectation|desired pay|expected pay/i, v.salary],
     [/gpa/i, v.gpa],
@@ -87,7 +88,8 @@ function textRules(v) {
 // Wrong values the filler leaves behind: [label, bad value test, replacement].
 function wrongRules(v) {
   return [
-    [/salary|compensation|desired pay/i, (x) => x && !/\d/.test(x), v.salary],
+    [/(meet|match)(es)? your (salary |pay )?expectations|compensation .*meet|pay range match/i, (x) => /^\d/.test(x), 'Yes'],
+    [/^(?!.*(meet|match)).*(salary|compensation|desired pay)/i, (x) => x && !/\d/.test(x), v.salary],
     [/where (are you|do you)|city (and|&) state|current location/i, (x) => /^(yes|no)$/i.test(x), `${v.city}, ${v.state}`],
     [/(current|most recent) (company|employer)|company name/i, (x) => v.company && x && x !== v.company, v.company],
     [/location|city/i, (x) => / ,/.test(x), (x) => x.replace(/\s+,/g, ',')],
@@ -99,10 +101,12 @@ function wrongRules(v) {
 function choiceRules(v) {
   const raceFirst = [v.raceDetail && new RegExp('^' + esc(v.raceDetail), 'i'), v.race && new RegExp('^' + esc(v.race), 'i'), /^Asian/i].filter(Boolean);
   return [
+    [/qualified applicants are considered|equal (employment )?opportunity|\beeo\b/i, /understand|acknowledge|^Yes|agree/i],
     [/hispanic|latino/i, /^(No\b|Not Hispanic)/i],
     [/race|ethnic/i, raceFirst],
     [/gender identity|^gender|\bsex\b/i, new RegExp('^(' + esc(v.gender) + '|Man|Male)\\b', 'i')],
     [/sexual orientation|transgender/i, null],
+    [/pronoun/i, [v.pronouns && new RegExp('^' + esc(v.pronouns.split('/')[0]), 'i'), /^He\b/i].filter(Boolean)],
     [/veteran/i, /not a (protected )?veteran|^I am not|^No\b/i],
     [/disabilit/i, /^No\b|don.t have|do not have/i],
     [/natural-born|naturalized/i, v.naturalBorn ? /natural-born/i : /naturalized/i],

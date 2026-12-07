@@ -106,6 +106,9 @@ test('answers: wrong values left by the filler are recognised', () => {
   const w = answers.wrongRules(v);
   const hit = (label, val) => w.find(([re, bad]) => re.test(label) && bad(val));
   assert.ok(hit('What is your desired salary?', 'Yes'));
+  assert.ok(!hit('Does the listed compensation for this role meet your expectations?', 'Yes'));
+  assert.ok(hit('Does the listed compensation for this role meet your expectations?', '85000'));
+  assert.strictEqual(answers.pickText(answers.textRules(v), 'Does the listed compensation for this role meet your expectations?'), 'Yes');
   assert.ok(hit('If located in the US, in what city and state do you reside?', 'Yes'));
   assert.ok(hit('Current or Most Recent Company', 'Some Other Inc.'));
   assert.ok(!hit('Current or Most Recent Company', 'Acme Corp'));

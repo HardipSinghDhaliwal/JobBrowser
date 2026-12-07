@@ -34,6 +34,8 @@ test('finder: keeps fitting IT jobs, drops the rest with a reason', () => {
   assert.strictEqual(finder.fits(job({ title: 'IT Internal Controls' }), cfg).why, 'title');
   assert.strictEqual(finder.fits(job({ title: 'Customer Support Specialist' }), cfg).why, 'title');
   assert.strictEqual(finder.fits(job({ title: 'ITAV Event Technical Producer' }), cfg).why, 'title');
+  assert.strictEqual(finder.fits(job({ company: 'Talentoma' }), cfg).why, 'spam');
+  assert.strictEqual(finder.fits(job({ title: 'IT Support Analyst FindCore United States (Remote)', location: 'Remote' }), cfg).why, 'spam');
   assert.strictEqual(finder.fits(job({ title: 'Backend Engineer, Developer & End-user Experience' }), cfg).why, 'title');
   assert.strictEqual(finder.fits(job({ description: 'Please confirm that you have applied with your SpaceX email address.' }), cfg).why, 'internal-only');
   assert.strictEqual(finder.fits(job({ location: 'Austin, TX' }), cfg).why, 'location');

@@ -130,7 +130,8 @@ function makeFixups(call) {
         if (/agree|acknowledge|certify|consent|attest|confirm|understand|at-will/i.test(q) && !/decline|follow/i.test(q)) { await act('set_checked', { tab, ref: opts[0].ref, checked: true }); changes.push(bare(q).slice(0, 60)); }
         continue;
       }
-      const pick = /shift|availab|able to work|which days|schedule/i.test(q) ? opts : /employment type/i.test(q) ? opts.filter(o => /full/i.test(o.text))
+      const heard = /how did you (hear|learn)|\bsource\b/i.test(q) && [/^Indeed$/i, /Job Board/i, /Company (Website|Careers)|Careers/i, /Online|Website/i, /^LinkedIn$/i].map(re => opts.find(o => re.test(o.text))).find(Boolean);
+      const pick = heard ? [heard] : /shift|availab|able to work|which days|schedule/i.test(q) ? opts : /employment type/i.test(q) ? opts.filter(o => /full/i.test(o.text))
         : /consent|acknowledge|agree/i.test(q) ? opts.slice(0, 1) : [];
       for (const o of pick) await act('set_checked', { tab, ref: o.ref, checked: true });
       if (pick.length) changes.push(bare(q).slice(0, 60));

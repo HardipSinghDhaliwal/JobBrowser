@@ -113,6 +113,7 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     const known = history().some(h => finder.sameJob(h, { ...job, company: r.company || job.company, title: r.title || job.title }));
     if (known && r.status !== 'submitted') { r.status = 'skipped'; r.note = 'Already applied.'; }
     else if (r.title && r.status !== 'submitted' && !finder.titleFits(r.title)) { r.status = 'skipped'; r.note = `Not a fit once opened: ${r.title}.`; }
+    else if (r.status !== 'submitted' && finder.SPAM.test(r.company || '')) { r.status = 'skipped'; r.note = `Reposting / aggregator site (${r.company}).`; }
     if (r.limit) limits[job.ats] = true;
     update(job.id, { status: r.status, note: r.note || '', todo: r.todo || [], changes: r.changes || [], company: r.company || job.company,
       title: r.title || job.title, location: r.location || job.location, at: r.status === 'submitted' ? new Date().toISOString() : job.at });

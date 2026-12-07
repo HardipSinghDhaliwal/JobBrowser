@@ -98,6 +98,9 @@ function normalize(ats, board, j) {
     pay: comp || null, hourly: payPerHour(comp), description: String(j.descriptionPlain || '').slice(0, 6000) };
 }
 
+// Reposting / aggregator / spam posters the person asked to avoid (matched on the company or the card text).
+const SPAM = /\b(FindCore|Talentoma|Jobgether|Crossing Hurdles|Remote Hunter|TalentHop|Jobot Remote|Hyring|Applicantz|Lensa|Dice Remote|Recruit Hire)\b/i;
+
 // Title alone: an IT / support role, not senior, manager or unrelated.
 const titleFits = (title, cfg = {}) => (cfg.include ? new RegExp(cfg.include, 'i') : FIT).test(title) && !(cfg.exclude ? new RegExp(cfg.exclude, 'i') : NOPE).test(title);
 
@@ -112,6 +115,7 @@ function fits(job, cfg = {}) {
   const local = areas.some(a => loc.toLowerCase().includes(a.toLowerCase()));
   const remote = /remote/i.test(loc) && !ABROAD.test(loc);
   if (!local && !(cfg.remoteOk !== false && remote)) return { ok: false, why: 'location' };
+  if (SPAM.test(job.company || '') || SPAM.test(job.title) || SPAM.test(job.location || '')) return { ok: false, why: 'spam' };
   if (INTERNAL.test(job.description)) return { ok: false, why: 'internal-only' };
   if (SHORT_TERM.test(job.title) || SHORT_TERM.test(job.description.slice(0, 1500))) return { ok: false, why: 'short-term' };
   if (job.hourly != null && cfg.minHourly && job.hourly < cfg.minHourly) return { ok: false, why: 'pay' };
@@ -169,4 +173,4 @@ async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () =
   return { jobs: out, seen, skipped };
 }
 
-module.exports = { scan, fetchBoard, normalize, fits, titleFits, payPerHour, sameJob, DEFAULT_BOARDS, STATE_NAMES, INTERNAL, SOURCES };
+module.exports = { scan, fetchBoard, normalize, fits, titleFits, SPAM, payPerHour, sameJob, DEFAULT_BOARDS, STATE_NAMES, INTERNAL, SOURCES };

@@ -33,9 +33,11 @@ function makeFixups(call) {
     const q = bare(label).slice(0, 60);
     const i = pageLines.findIndex(x => x.replace(/\*$/, '').trim().startsWith(q));
     if (i < 0) return null;
-    for (const x of pageLines.slice(i + 1, i + 4)) {
-      if (/^(required|\*)$/i.test(x)) continue;
-      return /^(Select\.\.\.|Select an option|Start typing|Search|Locate me)/i.test(x);
+    // The placeholder can sit below a long agreement text: look a few lines down, stopping at the next question.
+    for (const x of pageLines.slice(i + 1, i + 9)) {
+      if (/^(Select\.\.\.|Select an option|Start typing|Search|Locate me)/i.test(x)) return true;
+      if (/^(required|\*)$/i.test(x) || x.length > 60) continue;
+      return false;
     }
     return null;
   }

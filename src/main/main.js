@@ -168,6 +168,7 @@ app.whenReady().then(async () => {
   const autopilot = makeAutopilot({ tabs, store, data: browserData, runner, agent, userData: app.getPath('userData'),
     gmail: makeGmailCode({ store, data: browserData, oauth }),
     report: (v) => { if (autopilotWin && !autopilotWin.isDestroyed()) autopilotWin.webContents.send('jb:autopilot-state', v); } });
+  agent.setAutopilot(autopilot);
   const openAutopilot = () => {
     if (autopilotWin && !autopilotWin.isDestroyed()) { autopilotWin.focus(); return; }
     autopilotWin = new BrowserWindow({ width: 720, height: 820, title: 'Autopilot', autoHideMenuBar: true,

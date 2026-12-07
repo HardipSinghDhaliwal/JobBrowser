@@ -70,7 +70,9 @@ const TOOLS = [
   { name: 'screenshot', description: 'A picture of the tab, only for layout questions text cannot answer.', inputSchema: obj(tabArg) },
   { name: 'read_profile', description: 'The person\'s saved application profile (name, contact, work authorization, answers…), secrets left out.', inputSchema: obj({}) },
   { name: 'autofill', description: 'JobBrowser\'s own Apply filler on a tab: start (fills page by page, never submits), status, continue, pause, resume, stop, undo.',
-    inputSchema: obj({ action: { type: 'string', enum: ['start', 'status', 'continue', 'pause', 'resume', 'stop', 'undo'] }, ...tabArg }, ['action']) }
+    inputSchema: obj({ action: { type: 'string', enum: ['start', 'status', 'continue', 'pause', 'resume', 'stop', 'undo'] }, ...tabArg }, ['action']) },
+  { name: 'autopilot', description: 'Autopilot (the one-click job applier): status; find_and_apply (find new jobs on the switched-on sites and fill them, submitting the ready ones when auto-submit is on); submit_ready; stop; settings (show); set (save settings from `settings`).',
+    inputSchema: obj({ action: { type: 'string', enum: ['status', 'find_and_apply', 'submit_ready', 'stop', 'settings', 'set'] }, settings: { type: 'object' } }, ['action']) }
 ];
 
 const KEYS = { Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39],
@@ -120,6 +122,7 @@ async function frameOffset(fm, id, scroll) {
 
 function makeAgent({ tabs, runner, worker, store, data, userData, report, port: wantPort = PORT }) {
   let server = null, port = null, error = '', last = '', queue = Promise.resolve();
+  let autopilot = null;   // set by main.js once Autopilot exists
 
   // Pop-up windows a job tab opened, shaped like tabs: { id, kind, view, frames, win, popup }.
   const popups = new Map();
@@ -370,6 +373,20 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
       }
       return Object.keys(out).length ? JSON.stringify(out, null, 1) : 'No profile saved yet (Settings in JobBrowser).';
     },
+    async autopilot({ action, settings }) {
+      if (!autopilot) throw new Error('Autopilot is not available.');
+      if (action === 'find_and_apply') autopilot.findAndApply().catch(() => {});
+      else if (action === 'submit_ready') autopilot.submitReady().catch(() => {});
+      else if (action === 'stop') autopilot.stop();
+      else if (action === 'set') autopilot.saveSettings(settings && typeof settings === 'object' ? settings : {});
+      await sleep(action === 'status' || action === 'settings' ? 0 : 1500);
+      const v = autopilot.view();
+      if (action === 'settings') return JSON.stringify(v.settings, null, 1);
+      const count = (st) => v.jobs.filter(j => j.status === st).length;
+      return [`Autopilot: ${v.status}${v.message ? ' · ' + v.message : ''}${v.progress ? ' · ' + v.progress : ''}`,
+        `Applied in total: ${v.applied}. Jobs: ready ${count('ready')}, needs you ${count('needs-you')}, filling ${count('filling')}, queued ${count('queued')}, submitted ${count('submitted')}, skipped ${count('skipped')}.`,
+        ...v.jobs.filter(j => !['skipped'].includes(j.status)).slice(-40).map(j => `- [${j.status}] ${j.title} · ${j.company} · ${j.ats}${j.tab ? ' · tab ' + j.tab : ''}${j.note ? ' · ' + j.note : ''}${j.todo && j.todo.length ? ' · answer: ' + j.todo.join('; ') : ''}`)].join('\n');
+    },
     async autofill({ action, tab }) {
       const fmt = (s) => [`Autofill: ${s.status}${s.message ? ' · ' + s.message : ''}`, ...(s.steps || []).slice(-25).map(x => (x.level ? `[${x.level}] ` : '') + x.text)].join('\n');
       if (action === 'start') { await front(jobTab(tab)); runner.start(jobTab(tab)); await sleep(1500); }
@@ -470,6 +487,7 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
 
   return {
     state, push, key,
+    setAutopilot(a) { autopilot = a; },
     // In-process use of the same tools (Autopilot): resolves to the tool's text, throws its error.
     async call(name, args) {
       const r = await runTool(name, args);

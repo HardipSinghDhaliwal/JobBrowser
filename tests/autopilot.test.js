@@ -71,7 +71,7 @@ test('finder: scan uses the boards, filters, and skips history', async () => {
 });
 
 const profile = { fullName: 'Pat Example', legalFirstName: 'Pat', legalLastName: 'Example', email: 'pat@example.com', phone: '555-0100',
-  streetAddress: '1 Main St', city: 'Fremont ', state: 'CA', zipCode: '94538', salary: '85000', yearsExp: '3',
+  streetAddress: '1 Main St', city: 'Fremont ', state: 'CA', zipCode: '94000', salary: '85000', yearsExp: '3',
   institutionName: 'California State University, Fresno', major: 'Computer Science', graduationYear: '2024', gender: 'Male', race: 'Asian', workAuth: 'Citizen' };
 const v = answers.values({ ...profile, baseResumeTex: 'Help desk support: Windows 10/11, Active Directory, Microsoft 365, Intune, ServiceNow tickets.' }, { currentCompany: 'Acme Corp', raceDetail: 'South Asian', gpa: '3.5' });
 

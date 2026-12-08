@@ -15,11 +15,13 @@
 //   offscreen.*          a hidden window for the PDF reader page
 //   permissions.*        always granted: the app has no per-site gate; job
 //                        tabs never get any bridge to these calls anyway
+//   jobbrowser.claudeCode the person's own Claude Code as the AI (claudecode.js),
+//                        for the worker only
 
 const fs = require('fs');
 const path = require('path');
 
-function makeApi({ store, tabs, bus, oauth, offscreen, extRoot }) {
+function makeApi({ store, tabs, bus, oauth, offscreen, extRoot, claudeCode }) {
   const extFile = (rel) => {
     const clean = path.normalize(String(rel).replace(/^\/+/, ''));
     if (clean.startsWith('..') || path.isAbsolute(clean)) throw new Error('bad path: ' + rel);
@@ -90,6 +92,8 @@ function makeApi({ store, tabs, bus, oauth, offscreen, extRoot }) {
     'permissions.request': () => true,
     'permissions.getAll': () => ({ permissions: [], origins: ['<all_urls>'] }),
     'sidePanel.open': () => { if (!tabs.panelOpen) tabs.togglePanel(); },
+    // The filler's "Claude Code (your Pro plan)" AI (claudecode.js). Worker only: not in CALLS.
+    'jobbrowser.claudeCode': (req) => { if (!claudeCode) throw new Error('Claude Code is not available.'); return claudeCode.ask(req || {}); },
     'debugger.sendCommand': async (target = {}, method, params) => {
       if (!/^(Accessibility|DOM)\./.test(String(method))) throw new Error('debugger method not available: ' + method);
       const t = jobTab(target.tabId);

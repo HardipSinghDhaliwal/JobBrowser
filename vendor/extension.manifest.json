@@ -1,6 +1,6 @@
 {
  "source": "/Users/hardipdhaliwal/Downloads/job-application-filler-1",
- "commit": "f08c2b6e4a7ba8ae8352833c274c7daf3fe36a68",
+ "commit": "be48f9fb8d193bc0aba0f75238d99fd8a87a41f1",
  "files": {
   "autopilot-ui.js": "2df10f90008608b33dbbd8082d2fccc675e6bdcb0ee50e435cc4312a07cfcc01",
   "autopilot.html": "2a90adef5ca981714cbb504c374afde377c680ebc682765d7a262ff2696e74d8",
@@ -11,7 +11,7 @@
   "bg-fill.js": "6faca833234ca7aea1d986f0e9cac3716bd0eeecf10a140d8011a49abd894d4b",
   "bg-gmail.js": "0985036d94a78cbd9a624adc478dde5f4fbb666ba11dfd4544dad14e75478bb4",
   "bg-latex.js": "212b8b9d5af9aaa1be083742e95179dd629beb6696a3c98f9d98e63fb6d6a767",
-  "bg-providers.js": "7f54c9440bf0bcc3cd6f167a82123ab7f3ba44632f0066d0dd0b60bba2a31d68",
+  "bg-providers.js": "07b33121c52f7ba937a224ce89df021441a61d6a7d43366241271c48ac658904",
   "bg-smart-apply.js": "0af47688985b62e1e36b6808ddebb12defb82a281f316f68466aa83e9612768b",
   "bg-tailor.js": "3573b071469e6b086bdbed7cb8aa7c880a6284daa5ad4c877587afce7b6d9a26",
   "bg-writing.js": "10f58d90c50bad0cf48422626562bfeaeb944a299f4425fe4d949ee6d46512f1",
@@ -29,8 +29,8 @@
   "jobright-apply.js": "a1a46e88a6dbb81ff4a07db56ec3136dbbc5788591e92723e5ab674025368715",
   "latex-guard.js": "d5e925b42765360981dc986b67cacacc75b1d991822a4cedecbc2529a05bec14",
   "manifest.json": "ed28e0b4139144a3f0eb2989694a2c6129d86f63ff8e89ce8480db0013d1169d",
-  "options.html": "fa7002c076b08ce95591e3c0b520db9261c56495125e3eb36e4ecec710f2c1ba",
-  "options.js": "7164257a2ea60f5780efbd497eba07f92d67e80b00fb33f06a326038ff4c1489",
+  "options.html": "a666e5397ae0118f03bc4cf3e9c4774c0c67e389dd82eff402a86f6a0ca13f40",
+  "options.js": "c26b75698535f51f470e1ac8909851fc510bec33fbfe8565688dfebc3c1dbc2b",
   "page-inject.js": "86adf2c158960ec0b816cde2fe2acccf473aa8c20211d015b7ae4673292c895a",
   "panel-context.js": "d92154017bed57ddace3e46d2bffdfe1e1dd07f5f50e0d0af31ce262140f7a7d",
   "panel-core.js": "8197a5541cae85767a2e334c7daa956e11cbfeba6b58880beeea8a493bbaffe4",

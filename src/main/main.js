@@ -28,6 +28,7 @@ const { makeAgent } = require('./agent');
 const { makeAccounts } = require('./accounts');
 const { makeAutopilot } = require('./autopilot');
 const { makeGmailCode } = require('./gmailcode');
+const { makeClaudeCode } = require('./claudecode');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -101,7 +102,7 @@ app.whenReady().then(async () => {
     toShell: (ch, payload) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send(ch, payload); } });
   tabs.browser = browser;
   const offscreen = makeOffscreen({ extSession, preloadBridge: PRELOAD_BRIDGE, onExtPage });
-  const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT });
+  const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT, claudeCode: makeClaudeCode({ userData: app.getPath('userData') }) });
   store.onChanged.add((changes, areaName) => bus.emit('storage.onChanged', [changes, areaName]));
   worker = startWorker({ api, bus, store, extRoot: EXT, redirectBase: oauth.REDIRECT, offline: !!SMOKE || process.env.JOBBROWSER_OFFLINE === '1' });
   const accounts = makeAccounts({ data: browserData, store });

@@ -89,6 +89,8 @@ function startWorker({ api, bus, store, extRoot, redirectBase, offline }) {
     },
     permissions: { contains: cbify(() => true), request: cbify(() => true), getAll: cbify(() => api['permissions.getAll']()) },
     sidePanel: { open: cbify(() => api['sidePanel.open']()), setOptions: cbify(() => undefined), setPanelBehavior: cbify(() => undefined) },
+    // JobBrowser only: ask the person's own Claude Code (no API key). Returns a promise of the answer text.
+    jobbrowser: { claudeCode: (req) => Promise.resolve().then(() => api['jobbrowser.claudeCode'](req)) },
     action: noopNs, contextMenus: noopNs, notifications: noopNs, debugger: noopNs
   };
 

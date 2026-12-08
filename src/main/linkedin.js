@@ -24,10 +24,10 @@ function makeLinkedIn(call, fix) {
 
   async function search(cfg, tab, onProgress = () => {}) {
     const out = [], seen = new Set();
-    for (const remote of cfg.remoteOk !== false ? [false, true] : [false]) for (const q of SEARCHES) {
+    for (const remote of cfg.remoteOk !== false ? [false, true] : [false]) for (const q of cfg.searches || SEARCHES) for (const start of cfg.starts || [0]) {
       onProgress(`LinkedIn: ${q}${remote ? ' · remote' : ''}`);
       const geo = remote ? '103644278&f_WT=2' : '90000084';
-      await act('navigate', { tab, url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(q)}&geoId=${geo}&f_AL=true&f_TPR=r604800` });
+      await act('navigate', { tab, url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(q)}&geoId=${geo}&f_AL=true&f_TPR=r604800${start ? '&start=' + start : ''}` });
       await sleep(5000);
       const cards = (await snap(tab)).map(l => /^\[(e\d+)\] button "((?!Dismiss)[^"]{20,})"/.exec(l)).filter(Boolean)
         .filter(m => /(On-site|Hybrid|Remote|, [A-Z]{2}\b|Area)/.test(m[2])).slice(0, 15);

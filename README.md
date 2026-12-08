@@ -11,7 +11,19 @@ A desktop browser for job applications. It fills applications with your profile,
 
 Your data stays on your computer, encrypted (macOS Keychain / Windows DPAPI). Nothing personal ships with the app.
 
-![How JobBrowser works: you set up once; JobBrowser finds, fills, checks and submits applications on job sites; Claude Code, signed in with your Claude Pro plan, decides answers and writes "Why us?"; Gmail supplies security codes](docs/how-it-works.svg)
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.svg">
+  <img alt="How JobBrowser applies to a job: Autopilot lists open jobs from company job boards; the form filler asks your own signed-in Claude Code for answers, using your Claude plan instead of an API key; the job tab fills and submits the employer's form; security codes come from Gmail; your data stays encrypted on your computer." src="docs/how-it-works-light.svg" width="100%">
+</picture>
+
+1. **Find**: Autopilot reads the public job boards of companies (Greenhouse, Ashby, Lever …) and keeps only jobs that match your pay, location and role.
+2. **Answer**: the form filler asks *your* Claude Code, signed in with your Claude Pro/Max plan, so there's no API key and no extra cost.
+3. **Fill and submit**: JobBrowser types the answers into the employer's real form and presses Submit.
+4. **Confirm**: if the site emails a security code, it's read from your Gmail (read-only); every application is recorded so none is sent twice.
+
+Everything except the job sites, Anthropic and Gmail runs on your computer, and your profile, résumé and history are stored there encrypted.
 
 ---
 

@@ -17,7 +17,7 @@ Your data stays on your computer, encrypted (macOS Keychain / Windows DPAPI). No
 ### 1. What you need
 - A Mac with Apple silicon (M1 or newer) or a Windows 10/11 PC.
 - A Claude **Pro or Max** plan, for Claude Code.
-- An API key for the filler's AI (Claude, Gemini or Groq). Get one from the provider's console.
+- A **free** AI key for the filler. Claude Pro covers Claude Code but not API keys, so use a free one: **Gemini** (<https://aistudio.google.com/apikey>, also reads your PDF resume), Groq (<https://console.groq.com/keys>) or Cerebras. Total cost: just your Claude plan.
 
 ### 2. Install JobBrowser
 Download the latest build from **[Releases](../../releases)**:
@@ -29,7 +29,7 @@ Or build it yourself: `npm install`, then `npm run dist` (Mac) or `npm run dist:
 ### 3. Fill in your profile (once)
 1. Open JobBrowser and click the **side panel → Settings**.
 2. Enter your name, email, phone, address, work authorization, education, salary, demographics (optional), and upload your **resume**.
-3. Add your AI provider and API key.
+3. Paste your free **Gemini** key (or Groq / Cerebras) under the AI keys, and pick it for the filler.
 4. **Accounts → Job Site Accounts…**: enter your email and a **default password used only for job sites**, then turn it on.
 5. **Autopilot (`Cmd+Shift+A`) → Your answers and filters**: current employer and title, minimum pay, cities, remote yes/no, and **Where to apply** (Indeed and LinkedIn are off by default; see the warning below).
 

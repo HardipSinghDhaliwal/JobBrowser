@@ -1,6 +1,6 @@
 {
   "name": "jobbrowser",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "JobBrowser: a desktop browser for job applications, with the AI Job Application Filler panel built in.",
   "main": "src/main/main.js",

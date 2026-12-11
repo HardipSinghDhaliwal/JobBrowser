@@ -1,22 +1,16 @@
-// setup-windows.js — the Setup and Talk to Autopilot windows, and the only doors to setup.js and assistant.js.
+// setup-windows.js — the Setup and Talk to Autopilot panels, and the only doors to setup.js and assistant.js.
 //
-// Each window has its own preload and its own IPC channel; a call is accepted only from
+// Each panel (docked in the main window, see dock.js) has its own preload and its own IPC channel; a call is accepted only from
 // that window's top frame on its own jb://app page.
 
-const { BrowserWindow, ipcMain, shell } = require('electron');
-const { polish } = require('./small-window');
+const { ipcMain, shell } = require('electron');
 
-function wireSetupWindows({ extSession, main, setup, assistant, preloads }) {
+function wireSetupWindows({ dock, setup, assistant, preloads }) {
   const wins = {};
-  const open = (name, page, preload, size) => {
+  const open = (name, page, preload, o) => {
     if (wins[name] && !wins[name].isDestroyed()) { wins[name].focus(); return; }
-    const w = new BrowserWindow({ ...size, title: size.title, autoHideMenuBar: true,
-      webPreferences: { session: extSession, preload, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    polish(w, main);
-    w.webContents.on('will-navigate', (e) => e.preventDefault());
-    w.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(claude\.ai|claude\.com|console\.anthropic\.com|docs\.claude\.com)\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-    w.loadURL('jb://app/' + page);
-    wins[name] = w;
+    wins[name] = dock.open(name, { url: 'jb://app/' + page, preload, width: o.width, title: o.title,
+      external: (url) => { if (/^https:\/\/(claude\.ai|claude\.com|console\.anthropic\.com|docs\.claude\.com)\//.test(url)) shell.openExternal(url); } });
   };
   const allowed = (name, page, event) => wins[name] && !wins[name].isDestroyed() && event.sender === wins[name].webContents
     && String(event.senderFrame && event.senderFrame.url).startsWith('jb://app/' + page) && !event.senderFrame.parent;
@@ -56,8 +50,8 @@ function wireSetupWindows({ extSession, main, setup, assistant, preloads }) {
     return ASSISTANT[req.action](req.payload);
   });
 
-  const openSetup = () => open('setup', 'setup.html', preloads.setup, { width: 560, height: 700, title: 'Set Up Claude' });
-  const openAssistant = () => open('assistant', 'assistant.html', preloads.assistant, { width: 460, height: 640, title: 'Talk to Autopilot' });
+  const openSetup = () => open('setup', 'setup.html', preloads.setup, { width: 460, title: 'Set Up Claude' });
+  const openAssistant = () => open('assistant', 'assistant.html', preloads.assistant, { width: 440, title: 'Talk to Autopilot' });
   const sendSetup = (state) => { if (wins.setup && !wins.setup.isDestroyed()) wins.setup.webContents.send('jb:setup-state', state); };
   return { openSetup, openAssistant, sendSetup };
 }

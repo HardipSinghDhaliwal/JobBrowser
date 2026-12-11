@@ -8,12 +8,14 @@
 
 const { itemsOf, applyFixes, key } = require('./review-form');
 const { essayProblems } = require('./review-essay');
+const { truthProblems } = require('./review-truth');
+const resumeFacts = require('./resume-facts');
+const { MONTHS, rangeOf } = require('./resume-dates');
 
 const digits = (s) => String(s || '').replace(/\D/g, '');
 const num = (s) => { const m = /^(\d+(?:\.\d+)?)\+?(?:\s*(?:years?|yrs?))?$/i.exec(String(s).trim()); return m ? Number(m[1]) : null; };
 const yesNo = (s) => (/^\s*(yes|true)\b/i.test(s) ? 'Yes' : /^\s*(no|false)\b/i.test(s) ? 'No' : '');
 const handleOf = (s) => { const m = /linkedin\.com\/in\/([^/?#\s]+)/i.exec(String(s)); return m ? m[1] : /^[\w%-]+$/.test(String(s).trim()) ? String(s).trim() : ''; };
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 function parseDate(s) {
   s = String(s || '');
@@ -24,17 +26,6 @@ function parseDate(s) {
   return null;
 }
 
-// "Jan 2021 – Mar 2023" / "03/2020 - Present" → { s, e } in months since year 0 (e = null for Present), plus the rest of the line.
-const RANGE = /((?:[A-Za-z]{3,9}\.?\s+|\d{1,2}\/)\d{4})\s*(?:-|–|—|to)\s*(Present|Current|Now|(?:[A-Za-z]{3,9}\.?\s+|\d{1,2}\/)\d{4})/i;
-function monthsOf(s) {
-  let m = /^([A-Za-z]{3})[a-z]*\.?\s+(\d{4})$/.exec(s); if (m && MONTHS.includes(m[1].toLowerCase())) return +m[2] * 12 + MONTHS.indexOf(m[1].toLowerCase());
-  m = /^(\d{1,2})\/(\d{4})$/.exec(s); return m ? +m[2] * 12 + (+m[1] - 1) : null;
-}
-function rangeOf(line) {
-  const m = RANGE.exec(line); if (!m) return null;
-  const s = monthsOf(m[1]), e = /^(present|current|now)$/i.test(m[2]) ? null : monthsOf(m[2]);
-  return s == null ? null : { s, e, rest: line.replace(RANGE, '').trim() };
-}
 // [{ key, s, e }]: each dated line, named by the text on it or, when it is only dates, the line above.
 function employment(text) {
   const lines = String(text || '').split('\n').map(x => x.trim()).filter(Boolean), out = [];
@@ -60,7 +51,7 @@ const skillOf = (label) => { for (const re of SKILL_OF) { const m = re.exec(labe
 
 const STOP_REQ = /cover letter|additional information|anything else|search|security code|not a robot|prove you/i;
 
-function review({ items = [], text = '', v = {}, profile = {}, totalYears: total = null, today = new Date() }) {
+function review({ items = [], text = '', v = {}, profile = {}, totalYears: total = null, today = new Date(), job = null }) {
   const fixes = [], problems = [];
   const prob = (field, found, expected, why) => problems.push({ field, found: String(found), expected: String(expected == null ? '' : expected), why });
   const fixOrProblem = (it, field, to, why) => {
@@ -74,6 +65,9 @@ function review({ items = [], text = '', v = {}, profile = {}, totalYears: total
   const L = (it) => it.label;
   // Everything the candidate vouched for: what an answer may state.
   const known = JSON.stringify([profile, v]);
+  // The most years the person can claim: the profile's number or what the resume's dated jobs add up to (null when neither is known).
+  const derived = Math.round(resumeFacts.yearsOfExperience(String(profile.baseResumeTex || '') || String(profile.resumeFacts || ''), today));
+  const maxYears = Math.max(Number(total) || 0, derived) || null;
 
   for (const it of items) {
     const label = L(it), val = String(it.value || '').trim();
@@ -81,7 +75,10 @@ function review({ items = [], text = '', v = {}, profile = {}, totalYears: total
     const t = (re) => re.test(label);
 
     // 0. long free-text answers: invented anecdotes, unknown numbers or names, contradictions of the resume
-    if (val.length >= 120 && it.kind !== 'radio') problems.push(...essayProblems({ label, value: val, known }));
+    if (val.length >= 120 && it.kind !== 'radio') {
+      problems.push(...essayProblems({ label, value: val, known }));
+      problems.push(...truthProblems({ label, value: val, job: job || {}, years: maxYears, known }).map(p => ({ ...p, ref: it.ref })));
+    }
 
     // 1. address
     if (val && v.city && t(/\bcity\b/i) && !t(/state|location|county|country/i) && key(cityOf(val)) !== key(v.city)) { bad.add(key(cityOf(val))); fixOrProblem(it, 'address', v.city, `${val} ≠ profile ${v.city}`); }
@@ -194,9 +191,9 @@ function lines(r) {
 }
 
 // Reads the page, types the safe fixes, reads it again. A fix that did not take becomes a problem.
-async function runReview({ call, fix, tab, v, profile, today }) {
+async function runReview({ call, fix, tab, v, profile, today, job }) {
   const total = totalYears(profile, v);
-  const read = async () => review({ items: itemsOf(await fix.snap(tab), await fix.text(tab)), text: await fix.text(tab), v, profile, totalYears: total, today });
+  const read = async () => review({ items: itemsOf(await fix.snap(tab), await fix.text(tab)), text: await fix.text(tab), v, profile, totalYears: total, today, job });
   const first = await read();
   if (!first.fixes.length) return { ...first, lines: lines(first) };
   const { applied, failed } = await applyFixes(call, tab, first.fixes);
@@ -206,4 +203,4 @@ async function runReview({ call, fix, tab, v, profile, today }) {
   return { ...out, lines: lines(out) };
 }
 
-module.exports = { review, runReview, totalYears, lines, degreeOf, parseDate };
+module.exports = { review, runReview, totalYears, lines, degreeOf, parseDate, employment };

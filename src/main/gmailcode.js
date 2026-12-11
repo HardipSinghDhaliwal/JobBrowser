@@ -1,16 +1,33 @@
 // gmailcode.js — read the security code a hiring site emails, so Autopilot can finish.
 //
-// Greenhouse asks some applicants to paste an 8-digit code it emails. This
+// Greenhouse (and ADP, Workday, iCIMS … ) ask some applicants to paste a code they email. This
 // signs in to Gmail once (read-only scope, the person's own OAuth client ID
 // from Settings → Gmail, through oauth.js in the system browser), keeps the
 // token in the encrypted browser store until it expires, and looks only at
 // recent "security code" emails from hiring systems. It reads nothing else.
 
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-const QUERY = 'from:(greenhouse-mail.io OR greenhouse.io OR ashbyhq.com OR lever.co) subject:(code) newer_than:1h';
+// Hiring systems that email codes: Greenhouse, Ashby, Lever, Workday, ADP, iCIMS, SmartRecruiters, Workable, Oracle / Taleo, SAP, Jobvite, BambooHR, UKG, Paycom, Paylocity.
+const SENDERS = 'greenhouse-mail.io OR greenhouse.io OR ashbyhq.com OR lever.co OR myworkday.com OR workday.com OR adp.com OR icims.com OR smartrecruiters.com OR workable.com OR taleo.net OR oraclecloud.com OR successfactors.com OR jobvite.com OR bamboohr.com OR ultipro.com OR ukg.com OR paycomonline.net OR paylocity.com OR applytojob.com OR teamtailor.com OR breezy.hr OR recruitee.com';
+const QUERY = `from:(${SENDERS}) subject:(code OR verification OR verify OR passcode OR "security code" OR confirm) newer_than:1h`;
 
 // Workday's "Verify your candidate account" email comes from <tenant>@otp.workday.com.
 const LINK_QUERY = 'from:(otp.workday.com) subject:(verify) newer_than:1d';
+
+// The code in an email's text: "…paste this code … : dFn5xK8B", "Your verification code is 482913", or a lone 6-8 digit line.
+// null when there is none. A word that is only letters (verification, application) is never a code.
+const looksLikeCode = (t) => /\d/.test(t) || (/[a-z]/.test(t) && /[A-Z]/.test(t) && t.length >= 6 && !/^[A-Z][a-z]+$/.test(t));
+function extractCode(text) {
+  const t = String(text || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  const words = t.split(' ').map(w => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ''));
+  for (let i = 0; i < words.length; i++) {
+    if (!/^(code|passcode|pin|otp)$/i.test(words[i])) continue;
+    const hit = words.slice(i + 1, i + 14).find(w => /^[A-Za-z0-9]{6,10}$/.test(w) && looksLikeCode(w));
+    if (hit) return hit;
+  }
+  const lone = /(?:^|\s)(\d{6,8})(?=\s|$)/.exec(String(text || '').replace(/<[^>]+>/g, '\n').replace(/[ \t]+/g, ' ').split('\n').map(x => x.trim()).filter(Boolean).filter(x => /^\d{6,8}$/.test(x)).join(' '));
+  return lone ? lone[1] : null;
+}
 
 // The text of a message's parts (plain and HTML), decoded.
 function bodyText(part) {
@@ -44,20 +61,25 @@ function makeGmailCode({ store, data, oauth, fetchImpl = fetch }) {
     return res.json();
   }
 
-  // The newest code email for `company` (or any) since `sinceMs`, waiting up to `waitMs` for it to arrive.
+  // The newest code email since `sinceMs`, waiting up to `waitMs` for it to arrive. An email that names `company` (in its
+  // sender, subject or text) is preferred; with none after half the wait, the newest hiring-system code email is used.
   async function code({ company = '', sinceMs = Date.now() - 10 * 60000, waitMs = 60000 } = {}) {
     const t = await token(true);
-    const t0 = Date.now();
+    const t0 = Date.now(), want = String(company).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
     while (Date.now() - t0 <= waitMs) {
-      const list = await gmail('messages?maxResults=5&q=' + encodeURIComponent(QUERY), t);
+      const list = await gmail('messages?maxResults=8&q=' + encodeURIComponent(QUERY), t);
+      let any = null;
       for (const { id } of list.messages || []) {
-        const m = await gmail(`messages/${id}?format=metadata&metadataHeaders=Subject`, t);
+        const m = await gmail(`messages/${id}?format=full`, t);
         if (Number(m.internalDate) < sinceMs) continue;
-        const subject = ((m.payload && m.payload.headers) || []).map(h => h.value).join(' ');
-        if (company && !subject.toLowerCase().includes(company.toLowerCase().slice(0, 12))) continue;
-        const c = /(?:code[^0-9A-Za-z]{0,40}|#\s*)([A-Za-z0-9]{6,10})\b/i.exec(m.snippet || '');
-        if (c) return c[1];
+        const heads = ((m.payload && m.payload.headers) || []).filter(h => /^(from|subject)$/i.test(h.name)).map(h => h.value).join(' ');
+        const body = bodyText(m.payload) || m.snippet || '';
+        const c = extractCode(m.snippet) || extractCode(body);
+        if (!c) continue;
+        if (!want || (heads + ' ' + body).toLowerCase().replace(/[^a-z0-9]/g, '').includes(want)) return c;
+        any = any || c;
       }
+      if (any && Date.now() - t0 > waitMs / 2) return any;
       await new Promise(r => setTimeout(r, 5000));
     }
     throw new Error('No security code email arrived.');
@@ -65,11 +87,11 @@ function makeGmailCode({ store, data, oauth, fetchImpl = fetch }) {
 
   // The newest emailed link `accept` approves (it returns the URL to use, or null), since `sinceMs`,
   // waiting up to `waitMs`. Silent: with no saved Gmail sign-in it throws rather than opening one.
-  async function link({ sinceMs = Date.now() - 10 * 60000, waitMs = 45000, accept = (u) => u } = {}) {
+  async function link({ sinceMs = Date.now() - 10 * 60000, waitMs = 45000, accept = (u) => u, query = LINK_QUERY } = {}) {
     const t = await token(false);
     const t0 = Date.now();
     while (Date.now() - t0 <= waitMs) {
-      const list = await gmail('messages?maxResults=5&q=' + encodeURIComponent(LINK_QUERY), t);
+      const list = await gmail('messages?maxResults=5&q=' + encodeURIComponent(query), t);
       for (const { id } of list.messages || []) {
         const m = await gmail(`messages/${id}?format=full`, t);
         if (Number(m.internalDate) < sinceMs) continue;
@@ -85,4 +107,7 @@ function makeGmailCode({ store, data, oauth, fetchImpl = fetch }) {
   return { code, link, token };
 }
 
-module.exports = { makeGmailCode, bodyText };
+// Any hiring system's "verify your email" / "activate your account" link mail.
+const ANY_LINK_QUERY = `from:(${SENDERS}) subject:(verify OR verification OR activate OR activation OR confirm) newer_than:1d`;
+
+module.exports = { makeGmailCode, bodyText, extractCode, SENDERS, ANY_LINK_QUERY };

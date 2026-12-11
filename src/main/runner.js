@@ -43,11 +43,14 @@ function parseAnswerBank(text) {
   }).filter(Boolean);
 }
 const { pageKey, pickJobDescription } = require('./jobdesc');
+const resumeFacts = require('./resume-facts');
+const { makeCoverLetter } = require('./coverletter');
 
 function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts }) {
   const { JafFill } = require(path.join(coreRoot, 'fill.js'));
   let st = { status: 'idle', steps: [], message: '' };
   let ctl = 'run', busy = false, run = null;
+  const coverLetter = makeCoverLetter({ worker, store, userData });
   let tailoredFor = null;    // page the last tailored resume was made on (this session)
 
   store.onChanged.add((changes, area) => {
@@ -77,9 +80,21 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
   }
 
   function profile() {
-    const all = store.local.get(null);
+    const all = { ...store.local.get(null) };
+    Object.assign(all, resumeFacts.overlay(all));   // current employer / title from the resume's job marked Present; location from the profile's city and state
     return { all, opts: { resumeSlot: worker.resumeSlot, resumeFacts: all.resumeFacts || '', answerBank: parseAnswerBank(all.answerBank),
       jobDescription: pickJobDescription({ saved: all.savedTailorDesc, savedKey: all.savedTailorDescKey, startKey: run.startKey, postingText: run.postingText }), autoAgree: all.autoAgree === true } };
+  }
+
+  // Is a file already attached? Workday etc. show the file's name after an upload and the file input stays empty, so a
+  // second fill would stack another copy. `stem` is the start of the name we upload ("Jane_Doe_Resume").
+  async function attached(field, stem) {
+    try { return !!(await run.tab.frames.evaluate(field.frame, `!!document.body && document.body.innerText.includes(${JSON.stringify(stem)})`)); } catch (_) { return false; }
+  }
+  async function attach(tab, field, file) {
+    const id = field.id.slice(field.id.indexOf('::') + 2);
+    await tab.frames.setFiles(field.frame, `JafPage._u.deepAll(document, '[data-jaf-id]').find(e => e.getAttribute('data-jaf-id') === ${JSON.stringify(id)})`, [file]);
+    run.uploads.push(field);
   }
 
   async function upload(tab, fields) {
@@ -87,10 +102,14 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     if (!files.length) return;
     const resume = files.find(f => /resume|cv\b|curriculum/i.test(f.label || ''))
       || (files.length === 1 && !/cover|transcript|portfolio|writing|sample|other|letter/i.test(files[0].label || '') ? files[0] : null);
-    for (const f of files) if (f !== resume && f.required) step(`${f.label || 'File upload'}: upload it yourself (only the resume is uploaded)`, 'warn');
+    const cover = files.find(f => f !== resume && /cover/i.test(f.label || '') && f.required);
+    for (const f of files) if (f !== resume && f !== cover && f.required) step(`${f.label || 'File upload'}: upload it yourself (only the resume${run.coverLetter ? ' and a required cover letter are' : ' is'} uploaded)`, 'warn');
+    if (cover && run.coverLetter) await uploadCover(tab, cover);
     if (!resume) return;
     if (!(await waitTurn())) return;
     const s = store.local.get(['lastTailoredLatex', 'lastTailoredFormat', 'fullName']);
+    const stem = String(s.fullName || 'Resume').replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '_') + '_Resume';
+    if (await attached(resume, stem)) { step(`${resume.label || 'Resume'}: a resume is already attached, not uploading another`, 'good'); return; }
     let pdf = null, which = 'base resume';
     if (run.resumeFile) {
       try { pdf = fs.readFileSync(run.resumeFile).toString('base64'); which = 'resume chosen for this job: ' + path.basename(run.resumeFile); }
@@ -106,13 +125,24 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     }
     const dir = path.join(userData, 'uploads');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const name = String(s.fullName || 'Resume').replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '_') + '_Resume.pdf';
-    const file = path.join(dir, name);
+    const file = path.join(dir, stem + '.pdf');
     fs.writeFileSync(file, Buffer.from(pdf, 'base64'), { mode: 0o600 });
-    const id = resume.id.slice(resume.id.indexOf('::') + 2);
-    await tab.frames.setFiles(resume.frame, `JafPage._u.deepAll(document, '[data-jaf-id]').find(e => e.getAttribute('data-jaf-id') === ${JSON.stringify(id)})`, [file]);
-    run.uploads.push(resume);
+    await attach(tab, resume, file);
     step(`${resume.label || 'Resume'} ← ${which}`, 'good');
+    await sleep(PACE);
+  }
+
+  // A required cover letter FILE: write one from the person's profile and resume and this job's description, then attach it.
+  async function uploadCover(tab, field) {
+    const stem = String(store.local.get('fullName').fullName || 'Cover').replace(/[^\w .-]+/g, '').trim().replace(/\s+/g, '_') + '_CoverLetter';
+    if (await attached(field, stem)) { step(`${field.label || 'Cover letter'}: already attached`, 'good'); return; }
+    step(`${field.label || 'Cover letter'}: this form requires one, writing it from your resume…`);
+    const jd = profile().opts.jobDescription || '';
+    const head = /^(.+?) at (.+?)(?:\n|$)/.exec(jd) || [];
+    const r = await coverLetter.forJob({ title: head[1] || run.title, company: head[2] || '', description: jd }).catch(() => null);
+    if (!r) { step(`${field.label || 'Cover letter'}: could not write one safely; upload it yourself`, 'warn'); return; }
+    await attach(tab, field, r.file);
+    step(`${field.label || 'Cover letter'} ← cover letter written for this job`, 'good');
     await sleep(PACE);
   }
 
@@ -288,6 +318,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
 
   return {
     watch() {},
+    worker,   // the extension worker (Autopilot's resume tailoring and cover letters compile through it)
     state: () => st,
     start(tab, opts = {}) {
       if (busy) throw new Error('An application is already running.');
@@ -295,7 +326,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
       if (!/^https?:/.test(url)) throw new Error('Open the application form in a tab first.');
       ctl = 'run';
       st = { status: 'running', steps: [], message: '' };
-      run = { tab, page: 1, left: [], undo: [], uploads: [], startUrl: url, startKey: pageKey(url), resumeFile: opts.resumeFile || null, title: tab.view.webContents.getTitle(), final: false };
+      run = { tab, page: 1, left: [], undo: [], uploads: [], startUrl: url, startKey: pageKey(url), resumeFile: opts.resumeFile || null, coverLetter: opts.coverLetter !== false, title: tab.view.webContents.getTitle(), final: false };
       step('Apply started. It stops before submitting, and before anything only you should answer.');
       loop();
       return st;

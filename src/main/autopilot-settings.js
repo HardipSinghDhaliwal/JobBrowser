@@ -11,6 +11,10 @@ const DEFAULTS = { currentCompany: '', currentTitle: '', gpa: '', raceDetail: ''
   batchSize: 30, areas: AREAS.join(', '), remoteOk: true, autoSubmit: false, submitMode: 'stop', boards: '', sources: 'greenhouse,ashby,lever,workable,smartrecruiters',
   // Screening (screen.js): skip postings that ask for more years / shorter contracts / part-time / a language you don't speak / spam companies.
   maxYearsAsked: 5, minContractMonths: 12, allowPartTime: false, languages: 'English', spam: '', appliedFiles: '',
+  // Target titles (comma list, empty = the built-in IT / support list) and titles to avoid; they steer every source, the Startups lists too.
+  titles: '', excludeTitles: '', startupLists: true,   // sources: add 'startups' for the curated startup boards + VC / YC / Built In lists
+  tailorResume: true, tailorWithAI: false,   // a resume tailored to each job (tailor-resume.js); AI only if switched on
+  coverLetterFile: true,   // write a cover letter PDF when a form needs one uploaded
   pageHelper: true,   // Claude works pages the filler is stuck on (pagehelper.js)
   onsiteDays: 0   // set by the assistant; nothing reads it yet
 };
@@ -41,9 +45,22 @@ const expandHome = (p) => (p === '~' ? os.homedir() : /^~[\\/]/.test(p) ? path.j
 const appliedPaths = (s) => list(s).map(expandHome);
 
 // What finder.fits / screen() read (plus the finder's own location, pay and source keys).
+const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// "IT support, help desk" → /\b(IT\s+support|help\s+desk)\b/i source, or '' for none.
+const titleRegex = (terms) => { const t = list(terms).map(x => esc(x).replace(/\s+/g, '\\s+')); return t.length ? `\\b(${t.join('|')})\\b` : ''; };
+
+// With the person's own titles the built-in IT avoid list no longer applies: only their avoid list plus seniority words (unless they asked for those).
+const excludeOf = (s) => (!list(s.titles).length && !list(s.excludeTitles).length ? undefined
+  : [titleRegex(s.excludeTitles), /senior|\bsr\b|staff|principal|director|head of|intern/i.test(s.titles || '') ? '' : NOPE_SENIOR].filter(Boolean).join('|'));
+
 function screenPrefs(s) {
-  return { minHourly: s.minHourly, maxYearsAsked: s.maxYearsAsked, minContractMonths: s.minContractMonths, allowPartTime: !!s.allowPartTime,
+  return {
+    include: titleRegex(s.titles) || undefined,
+    exclude: excludeOf(s), queries: list(s.titles), startupLists: s.startupLists !== false, minHourly: s.minHourly, maxYearsAsked: s.maxYearsAsked, minContractMonths: s.minContractMonths, allowPartTime: !!s.allowPartTime,
     languages: list(s.languages), spam: [...DEFAULT_SPAM, ...list(s.spam)] };
 }
 
-module.exports = { DEFAULTS, AREAS, SUBMIT_MODES, submitModeOf, coerce, pick, list, appliedPaths, screenPrefs };
+// Seniority words always kept out, whatever the person's own avoid list says.
+const NOPE_SENIOR = '\\b(Senior|Sr\\.?|Staff|Principal|Director|Head of|Intern(ship)?)\\b';
+
+module.exports = { titleRegex, DEFAULTS, AREAS, SUBMIT_MODES, submitModeOf, coerce, pick, list, appliedPaths, screenPrefs };

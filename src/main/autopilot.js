@@ -37,6 +37,7 @@ const { makePageHelper } = require('./pagehelper');
 const { makeLog, makeDiagnose, RUN } = require('./autopilot-log');
 const { makeSubmit } = require('./autopilot-submit');
 const { makePrepare } = require('./autopilot-prepare');
+const { makeTailor } = require('./tailor-resume');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const KEEP = 400;   // history rows kept in full
@@ -114,7 +115,8 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
 
   const gateCtl = () => ({ paused, stopNow });
   const { reviewAndMark, submitJob } = makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, fail, settings, ruleset, store, logApplied });
-  const { prepare } = makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied: () => appliedExtra, limits, update, log, fail, logApplied, reviewAndMark, ctl: gateCtl });
+  const { prepare } = makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied: () => appliedExtra, limits, update, log, fail, logApplied, reviewAndMark, ctl: gateCtl,
+    tailor: runner.worker ? makeTailor({ worker: runner.worker, store, userData }) : null });
 
   // Pause holds Autopilot between steps (and the filler, via its own pause); Stop now ends the current job.
   async function gate() { while (paused && !stopping) await sleep(300); }
@@ -160,7 +162,7 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
         const cfg = { ...screenPrefs(s), remoteOk: s.remoteOk, areas: list(s.areas),
           sources: on.filter(x => !sites[x]), boards: s.boards.split(/[\s,]+/).filter(x => /^(greenhouse|lever|ashby|workable|smartrecruiters):\S+$/.test(x)) };
         const known = [...history(), ...appliedExtra, ...jobs().filter(j => j.status !== 'skipped')];
-        const found = cfg.sources.length ? await finder.scan(cfg, known, fetch, (d, n) => set('finding', 'Looking for new jobs on company hiring boards…', `${d}/${n} boards`))
+        const found = cfg.sources.length ? await finder.scan(cfg, known, fetch, (d, n) => set('finding', 'Looking for new jobs on company hiring boards…', n > 1 ? `${d}/${n} boards` : 'startups…'))
           : { jobs: [], seen: 0 };
         skips = found.skipList || [];
         const why = Object.entries(found.skipped || {}).map(([k, n]) => `${k} ${n}`).join(', ');

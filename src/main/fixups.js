@@ -21,6 +21,9 @@ const RE = {
   option: /^\[(\w+)\] option "(.*)"/,
   select: /^\[(\w+)\] select "(.*?)" value="(.*?)"(?:.*? options: (.*))?$/
 };
+// The box a hiring site's emailed code goes in (Greenhouse "Security code", ADP / Workday / others "Verification code", "One-time passcode").
+const CODE_BOX = /textbox(?:\([a-z]+\))? "[^"]*(?:security|verification|confirmation|one[- ]time|access|pass|email)\s*(?:code|passcode|pin)[^"]*"/i;
+const LINK_WAIT = /(click|use|open|follow) the (verification|activation|confirmation) link|verify your email address|activate your account|check your (email|inbox) (to|and) (verify|activate|confirm)/i;
 const BOT_CHECK = /prove you are (a )?(real|human)|not a robot|type .{0,12}real/i;
 
 function makeFixups(call) {
@@ -203,7 +206,7 @@ function makeFixups(call) {
 
   const CONFIRM = /\/confirmation|Thank you for applying|application has been received|Application submitted|successfully submitted|submitted successfully|Thanks for applying|received your application|application was sent/i;
 
-  // → { result: 'submitted' | 'code' | 'missing' | 'captcha' | 'none' | 'unclear', detail }
+  // → { result: 'submitted' | 'code' | 'link' | 'missing' | 'captcha' | 'none' | 'unclear', detail }
   async function submit(tab) {
     const lines = await snap(tab);
     const b = lines.find(l => /button "(Submit [Aa]pplication|SUBMIT APPLICATION|Submit)"$/.test(l) && !/LinkedIn/i.test(l));
@@ -213,7 +216,8 @@ function makeFixups(call) {
       await sleep(2500);
       const s2 = await snap(tab), t = await text(tab);
       if (CONFIRM.test(s2[0] + '\n' + t)) return { result: 'submitted', detail: '' };
-      if (/security code|verification code|code (was )?sent|enter the code/i.test(t) && s2.some(l => /textbox "Security code/.test(l))) return { result: 'code', detail: '' };
+      if (/security code|verification code|code (was )?sent|enter the code|one[- ]time|passcode/i.test(t) && s2.some(l => CODE_BOX.test(l))) return { result: 'code', detail: '' };
+      if (LINK_WAIT.test(t) && !s2.some(l => CODE_BOX.test(l))) return { result: 'link', detail: '' };
       const miss = t.match(/Missing entry for required field: [^\n]+|This field is required/g);
       if (miss && i >= 1) return { result: 'missing', detail: [...new Set(miss.map(x => x.replace(/^Missing entry for required field: /, '')))].slice(0, 8) };
       if (s2.some(l => /checkbox "I'm not a robot"/.test(l))) return { result: 'captcha', detail: '' };
@@ -222,7 +226,7 @@ function makeFixups(call) {
   }
 
   async function enterCode(tab, code) {
-    const l = (await snap(tab)).find(x => /textbox "Security code/.test(x));
+    const l = (await snap(tab)).find(x => CODE_BOX.test(x));
     if (!l) return false;
     await act('type', { tab, ref: refOf(l), text: code });
     return true;

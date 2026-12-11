@@ -12,7 +12,7 @@
 // engine (vendor/jaf-core) is the same copy the extension ships.
 
 const path = require('path');
-const { app, session, safeStorage, Menu, clipboard, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, session, safeStorage, Menu, clipboard, ipcMain, shell } = require('electron');
 const { registerPrivileged, serveOn } = require('./protocol');
 const { openStore } = require('./store');
 const { Bus } = require('./bus');
@@ -32,7 +32,7 @@ const { makeClaudeCode } = require('./claudecode');
 const { makeSetup } = require('./setup');
 const { makeAssistant } = require('./assistant');
 const { wireSetupWindows } = require('./setup-windows');
-const { polish } = require('./small-window');
+const { makeDock } = require('./dock');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -43,6 +43,7 @@ const PRELOAD_ACCOUNTS = path.join(ROOT, 'src', 'preload', 'accounts.js');
 const PRELOAD_AUTOPILOT = path.join(ROOT, 'src', 'preload', 'autopilot.js');
 const PRELOAD_SETUP = path.join(ROOT, 'src', 'preload', 'setup.js');
 const PRELOAD_ASSISTANT = path.join(ROOT, 'src', 'preload', 'assistant.js');
+const PRELOAD_DOCK = path.join(ROOT, 'src', 'preload', 'dock.js');
 
 // Smoke test (tests/smoke.test.js): a throwaway profile directory, no network
 // for the worker, scripted checks, then quit. Never in a packaged build.
@@ -158,14 +159,10 @@ app.whenReady().then(async () => {
 
   // Job Site Accounts: one small window, the only page that can reach accounts.js.
   let accountsWin = null;
+  const dock = makeDock({ tabs, extSession, preloadDock: PRELOAD_DOCK });
   const openAccounts = () => {
     if (accountsWin && !accountsWin.isDestroyed()) { accountsWin.focus(); return; }
-    accountsWin = new BrowserWindow({ width: 480, height: 560, title: 'Job Site Accounts', autoHideMenuBar: true,
-      webPreferences: { session: extSession, preload: PRELOAD_ACCOUNTS, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    polish(accountsWin, () => tabs.win);
-    accountsWin.webContents.on('will-navigate', (e) => e.preventDefault());
-    accountsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    accountsWin.loadURL('jb://app/accounts.html');
+    accountsWin = dock.open('accounts', { url: 'jb://app/accounts.html', preload: PRELOAD_ACCOUNTS, width: 460, title: 'Job Site Accounts' });
   };
   ipcMain.handle('jb:accounts', (event, req) => {
     if (!accountsWin || accountsWin.isDestroyed() || event.sender !== accountsWin.webContents
@@ -187,16 +184,11 @@ app.whenReady().then(async () => {
   // Setup (install, sign in, API key, Agent mode) and Talk to Autopilot: two small windows.
   let setupWin = null;
   const setup = makeSetup({ claudeCode, store, agent, userData: app.getPath('userData'), openExternal: (u) => shell.openExternal(u), report: (v) => setupWin.sendSetup(v) });
-  setupWin = wireSetupWindows({ extSession, main: () => tabs.win, setup, assistant: makeAssistant({ claudeCode, store, data: browserData }),
+  setupWin = wireSetupWindows({ dock, setup, assistant: makeAssistant({ claudeCode, store, data: browserData }),
     preloads: { setup: PRELOAD_SETUP, assistant: PRELOAD_ASSISTANT } });
   const openAutopilot = () => {
     if (autopilotWin && !autopilotWin.isDestroyed()) { autopilotWin.focus(); return; }
-    autopilotWin = new BrowserWindow({ width: 720, height: 820, title: 'Autopilot', autoHideMenuBar: true,
-      webPreferences: { session: extSession, preload: PRELOAD_AUTOPILOT, sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    polish(autopilotWin, () => tabs.win);
-    autopilotWin.webContents.on('will-navigate', (e) => e.preventDefault());
-    autopilotWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    autopilotWin.loadURL('jb://app/autopilot.html');
+    autopilotWin = dock.open('autopilot', { url: 'jb://app/autopilot.html', preload: PRELOAD_AUTOPILOT, width: 520, title: 'Autopilot' });
     autopilot.importOnce();
   };
   const AUTOPILOT_ACTIONS = {

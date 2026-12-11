@@ -35,7 +35,8 @@ const TOOLS = [
   { name: 'read_profile', description: 'The person\'s saved application profile (name, contact, work authorization, answers…), secrets left out.', inputSchema: obj({}) },
   { name: 'autofill', description: 'JobBrowser\'s own Apply filler on a tab: start (fills page by page, never submits), status, continue, pause, resume, stop, undo.',
     inputSchema: obj({ action: { type: 'string', enum: ['start', 'status', 'continue', 'pause', 'resume', 'stop', 'undo'] }, ...tabArg,
-      resume_path: { type: 'string', description: 'start only: a PDF in the home folder to upload as the resume for this run instead of the saved one' } }, ['action']) },
+      resume_path: { type: 'string', description: 'start only: a PDF in the home folder (or JobBrowser\'s own uploads folder) to upload as the resume for this run instead of the saved one' },
+      cover_letter: { type: 'boolean', description: 'start only: write and upload a cover letter PDF when the form requires one (default true)' } }, ['action']) },
   { name: 'autopilot', description: 'Autopilot (the one-click job applier): status; find_and_apply (find new jobs on the switched-on sites and fill them, submitting the ready ones when auto-submit is on); submit_ready; stop; settings (show); set (save settings from `settings`).',
     inputSchema: obj({ action: { type: 'string', enum: ['status', 'find_and_apply', 'submit_ready', 'stop', 'settings', 'set'] }, settings: { type: 'object' } }, ['action']) }
 ];

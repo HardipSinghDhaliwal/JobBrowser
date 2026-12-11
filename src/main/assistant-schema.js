@@ -63,6 +63,10 @@ const FIELDS = {
   minContractMonths: { target: 'autopilot', label: 'Shortest contract (months)', type: 'number', min: 0, max: 120 },
   allowPartTime: { target: 'autopilot', label: 'Part-time jobs OK', type: 'boolean' },
   spokenLanguages: { target: 'autopilot', key: 'languages', label: 'Languages I speak (job filter)', ...str(150) },
+  titles: { target: 'autopilot', label: 'Job titles to look for (comma list)', ...str(500) },
+  excludeTitles: { target: 'autopilot', label: 'Job titles to avoid (comma list)', ...str(500) },
+  tailorResume: { target: 'autopilot', label: 'Tailor my resume to each job', type: 'boolean' },
+  coverLetterFile: { target: 'autopilot', label: 'Write a cover letter when a form needs one', type: 'boolean' },
   onsiteDays: { target: 'autopilot', label: 'Days on site per week', type: 'number', min: 0, max: 7 }   // stored only: nothing reads it yet
 };
 

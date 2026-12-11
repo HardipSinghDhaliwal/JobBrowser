@@ -6,6 +6,7 @@
 //   tabs    one per job site tab, in the 'persist:jobbrowser' session:
 //           sandboxed, context-isolated, no preload, no bridge of any kind
 //   panel   the extension's side panel (jb://ext/popup.html) on the right
+//   dock    a tool panel (Autopilot, assistant, setup, accounts; dock.js) in its place
 //   ext     extension pages opened as tabs (Settings, tracker), with the bridge
 //
 // Tab ids are small integers, like Chrome's. Events go out through `emit`:
@@ -61,14 +62,16 @@ class Tabs {
 
   bounds() {
     const [w, h] = this.win.getContentSize();
-    const pw = this.panelOpen ? PANEL_W : 0;
+    const dw = this.dock ? Math.min(this.dock.width(), Math.max(0, w - 480)) : 0;   // a docked tool panel hides the side panel
+    const pw = this.panelOpen && !dw ? PANEL_W : 0;
     if (this.htmlFullscreen) {   // a video or page asked for full screen: the page gets the whole window
-      return { shell: { x: 0, y: 0, width: w, height: h }, tab: { x: 0, y: 0, width: w, height: h }, panel: { x: w, y: 0, width: 0, height: 0 } };
+      return { shell: { x: 0, y: 0, width: w, height: h }, tab: { x: 0, y: 0, width: w, height: h }, panel: { x: w, y: 0, width: 0, height: 0 }, dock: null };
     }
     return {
       shell: { x: 0, y: 0, width: w, height: h },
-      tab: { x: 0, y: TOOLBAR_H, width: w - pw, height: h - TOOLBAR_H },
-      panel: { x: w - pw, y: TOOLBAR_H + this.logHeight, width: pw, height: Math.max(0, h - TOOLBAR_H - this.logHeight) }
+      tab: { x: 0, y: TOOLBAR_H, width: w - pw - dw, height: h - TOOLBAR_H },
+      panel: { x: w - pw, y: TOOLBAR_H + this.logHeight, width: pw, height: Math.max(0, h - TOOLBAR_H - this.logHeight) },
+      dock: dw ? { x: w - dw, y: TOOLBAR_H + this.logHeight, width: dw, height: Math.max(0, h - TOOLBAR_H - this.logHeight) } : null
     };
   }
 
@@ -77,6 +80,7 @@ class Tabs {
     const b = this.bounds();
     this.shell.setBounds(b.shell);
     this.panel.setBounds(b.panel);
+    if (this.dock) this.dock.layout(b.dock);
     for (const t of this.tabs.values()) t.view.setBounds(t.id === this.active ? b.tab : { x: 0, y: 0, width: 0, height: 0 });
     this.shellState();
   }

@@ -11,7 +11,7 @@ const { screenPrefs } = require('./autopilot-settings');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-function makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied, limits, update, log, fail, logApplied, reviewAndMark, ctl }) {
+function makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied, limits, update, log, fail, logApplied, reviewAndMark, ctl, tailor }) {
   // Waits for the filler to stop, copying its steps into the job's log and honouring Pause / Stop now.
   async function waitRunner(ms = 240000, id = null) {
     let t0 = Date.now(), seen = 0, stoppedAt = 0;
@@ -62,6 +62,24 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
     else if (r.status === 'ready' || r.status === 'needs-you') await reviewAndMark(job.id, tab);
   }
 
+  // Answers the Review gate marked as untrue for this job (another company or role, more years than the resume shows, an
+  // invented story): clear them, run the filler again with THIS job's description, and check again. Still wrong → Needs you.
+  async function ensureTruthful(job, tab, review, startArgs) {
+    let bad = ((review || {}).problems || []).filter(p => p.truth);
+    if (!bad.length) return true;
+    log(job.id, `Answer check: ${bad.length} answer${bad.length > 1 ? 's' : ''} do not fit this job or your resume; writing them again from this job's description`, 'warn');
+    for (const p of bad) { log(job.id, 'Answer check: ' + p.why, 'warn'); if (p.ref) await call('type', { tab, ref: p.ref, text: '' }).catch(() => {}); }
+    await agent.call('autofill', startArgs);
+    await waitRunner(240000, job.id);
+    const { v, rules } = ruleset();
+    await fix.fixForm(tab, v, rules);
+    const again = await reviewAndMark(job.id, tab);
+    bad = ((again || {}).problems || []).filter(p => p.truth);
+    if (!bad.length) { log(job.id, 'Answer check: rewritten answers pass'); return true; }
+    update(job.id, { status: 'needs-you', note: 'Answer check: ' + bad.map(p => p.why).join(' · ').slice(0, 300) + ' Edit it in the tab.' });
+    return false;
+  }
+
   async function prepare(job) {
     update(job.id, { status: 'filling', note: '', why: '', runnerMsg: '' });
     log(job.id, `Opening ${job.ats || 'site'} application: ${job.title}${job.company ? ' at ' + job.company : ''}`);
@@ -88,8 +106,15 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
     const before = prev.savedTailorDesc;
     store.local.set({ savedTailorDesc: `${job.title} at ${job.company}\n\n${job.description || ''}`.slice(0, 8000), savedTailorDescKey: pageKey(tab.view.webContents.getURL()) });
     try {
+      // A resume ordered for this job from the person's own resume (tailor-resume.js); none → the saved resume is used.
+      let resumePath = null;
+      if (settings().tailorResume && tailor) {
+        try { resumePath = await tailor.forJob(job, { ai: settings().tailorWithAI, log: (m) => log(job.id, m) }); } catch (e) { log(job.id, 'Resume tailoring skipped: ' + String(e.message || e).slice(0, 120), 'warn'); }
+        if (resumePath) update(job.id, { resumeFile: resumePath });
+      }
+      const startArgs = { action: 'start', tab, ...(resumePath ? { resume_path: resumePath } : {}), cover_letter: settings().coverLetterFile !== false };
       log(job.id, 'Starting the filler');
-      await agent.call('autofill', { action: 'start', tab });
+      await agent.call('autofill', startArgs);
       const rs = await waitRunner(240000, job.id);
       if (ctl().stopNow) {   // Stop now: hand it over as it is, before the fix-up pass
         update(job.id, { status: 'needs-you', runnerMsg: 'Stopped by you', note: 'Stopped by you while filling. Open the tab to finish it; nothing was submitted.' });
@@ -108,7 +133,8 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
         if (h) { flags = h.flags; if (h.fixed) { r.changes.push(...h.fixed.changes); r.essays = h.fixed.essays || r.essays; } }
       }
       update(job.id, { status: flags.length ? 'needs-you' : 'ready', changes: r.changes, todo: flags, essays: r.essays, summary, runnerMsg: rs.message || '' });
-      await reviewAndMark(job.id, tab);
+      const review = await reviewAndMark(job.id, tab);
+      await ensureTruthful(job, tab, review, startArgs);
     } finally {
       store.local.set({ savedTailorDesc: before == null ? '' : before, savedTailorDescKey: prev.savedTailorDescKey || '' });
     }

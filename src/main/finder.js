@@ -12,6 +12,7 @@
 
 const dedupe = require('./dedupe');
 const { screen, DEFAULT_SPAM, spamRegex } = require('./screen');
+const startups = require('./sources/startups');
 
 const DEFAULT_BOARDS = [
   'greenhouse:stripe', 'greenhouse:verkada', 'greenhouse:intercom', 'greenhouse:newrelic', 'greenhouse:anthropic',
@@ -39,7 +40,7 @@ const DEFAULT_BOARDS = [
 ];
 
 // Every source Autopilot can use. Indeed and LinkedIn are searched in a tab (indeed.js / linkedin.js), the rest through their public APIs here.
-const SOURCES = ['greenhouse', 'ashby', 'lever', 'workable', 'smartrecruiters', 'indeed', 'linkedin'];
+const SOURCES = ['greenhouse', 'ashby', 'lever', 'workable', 'smartrecruiters', 'startups', 'indeed', 'linkedin'];
 
 const FIT = /\b(IT|Information Technology|(Service|Operations|Field|Computer|Network|Deskside) Technician|Help ?desk|Desktop|Service Desk|End[- ]User|Workplace (Tech|Engineer|Support)|Deskside|Technical Support|IT Support|IT Operations|Systems? Administrator|Corporate Engineer|IT Engineer|IT Specialist|IT Technician|Support Engineer|Support Specialist|Support Technician|Data Center Tech)/i;
 const NOPE = /\b(Senior|Sr\.?|Staff|Principal|Manager|Director|Lead|Head|Architect|Intern(ship)?|Security|Sales|Software Engineer|Data (Scientist|Engineer)|Product (Manager|Designer)|Designer|Marketing|Finance|Legal|Recruit|Account (Executive|Manager)|German|French|Spanish|Japanese|Mandarin|Korean|Billing|Customer Support|Customer Service|Customer Success|Internal Controls?|Audit(or)?|Compliance|Risk|Producer|Business Systems|Vendor|Sales Engineer|Solutions Engineer|Backend|Frontend|Full[- ]?Stack|Developer|Machine Learning|Research(er)?|Fire|Alarm|HVAC|Plumb(ing|er)?|Electrician|Mechanic|Installer|Elevator|Solar|Appliance|Automotive|Diesel|Maintenance|Pest|Roof(ing|er)?|Refrigeration|Boiler|Welder|Business Analyst)\b/i;
@@ -153,27 +154,39 @@ async function fetchBoard(spec, fetchImpl = fetch) {
   return [];
 }
 
+// Every posting of one board spec (or one single posting) through the filters: fit, then not already applied.
 // → { jobs: [fitting, new], seen, skipped: { why: count }, skipList: [{ title, company, reasons[] }] }
+// cfg.sources 'startups' adds the shipped startup boards and the VC / YC / Built In lists (sources/startups.js);
+// cfg.queries are the searches those lists use (the person's target titles).
 async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () => {}) {
   const on = cfg.sources ? new Set(cfg.sources) : null;   // which hiring systems are switched on
   const boards = (cfg.boards && cfg.boards.length ? cfg.boards : DEFAULT_BOARDS).filter(b => !on || on.has(String(b).split(':')[0]));
   const out = [], skipped = {}, skipList = [];   // skipList: what the text screen turned down, with its reasons
-  let seen = 0, done = 0;
+  let seen = 0, done = 0, singles = [];
+  if (on && on.has('startups')) {
+    onProgress(0, 1, 'startups');
+    const d = await startups.discover({ queries: cfg.queries && cfg.queries.length ? cfg.queries : undefined, extra: cfg.boards || [], fetchImpl, fetchBoard: (s) => fetchBoard(s, fetchImpl),
+      vc: cfg.startupLists !== false }).catch(() => ({ specs: [], singles: [] }));
+    for (const b of d.specs) if (!boards.includes(b)) boards.push(b);
+    singles = d.singles;
+  }
+  const take = (job) => {
+    seen++;
+    const f = fits(job, cfg);
+    if (!f.ok) { skipped[f.why] = (skipped[f.why] || 0) + 1; if (f.reasons && skipList.length < 60) skipList.push({ title: job.title, company: job.company || '', reasons: f.reasons }); return; }
+    if (history.some(h => sameJob(h, job)) || out.some(o => sameJob(o, job))) { skipped.applied = (skipped.applied || 0) + 1; return; }
+    out.push(job);
+  };
   const queue = [...boards];
   async function worker() {
     while (queue.length) {
       const spec = queue.shift();
-      for (const job of await fetchBoard(spec, fetchImpl)) {
-        seen++;
-        const f = fits(job, cfg);
-        if (!f.ok) { skipped[f.why] = (skipped[f.why] || 0) + 1; if (f.reasons && skipList.length < 60) skipList.push({ title: job.title, company: job.company || '', reasons: f.reasons }); continue; }
-        if (history.some(h => sameJob(h, job)) || out.some(o => sameJob(o, job))) { skipped.applied = (skipped.applied || 0) + 1; continue; }
-        out.push(job);
-      }
+      for (const job of await fetchBoard(spec, fetchImpl)) take(job);
       onProgress(++done, boards.length);
     }
   }
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 12 }, worker));
+  for (const j of singles) take(j);
   return { jobs: out, seen, skipped, skipList };
 }
 

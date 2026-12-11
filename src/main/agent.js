@@ -177,6 +177,11 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     fs.writeFileSync(file, Buffer.from(r.pdfBase64, 'base64'), { mode: 0o600 });
     return file;
   }
+  // A file JobBrowser itself wrote under <userData>/uploads (tailored resumes): allowed wherever userData lives.
+  function ownUpload(p) {
+    const root = path.resolve(userData, 'uploads') + path.sep, file = path.resolve(String(p));
+    return file.startsWith(root) && fs.existsSync(file) ? fs.realpathSync(file) : null;
+  }
   function homeDocument(p) {
     const home = os.homedir();
     const file = path.resolve(home, String(p).replace(/^~(?=$|\/)/, home));
@@ -355,12 +360,12 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
         `Applied in total: ${v.applied}. Jobs: ready ${count('ready')}, needs you ${count('needs-you')}, filling ${count('filling')}, queued ${count('queued')}, submitted ${count('submitted')}, skipped ${count('skipped')}.`,
         ...v.jobs.filter(j => !['skipped'].includes(j.status)).slice(-40).map(j => `- [${j.status}] ${j.title} · ${j.company} · ${j.ats}${j.tab ? ' · tab ' + j.tab : ''}${j.note ? ' · ' + j.note : ''}${j.todo && j.todo.length ? ' · answer: ' + j.todo.join('; ') : ''}`)].join('\n');
     },
-    async autofill({ action, tab, resume_path }) {
+    async autofill({ action, tab, resume_path, cover_letter }) {
       const fmt = (s) => [`Autofill: ${s.status}${s.message ? ' · ' + s.message : ''}`, ...(s.steps || []).slice(-25).map(x => (x.level ? `[${x.level}] ` : '') + x.text)].join('\n');
       if (action === 'start') {
         let resumeFile = null;
-        if (resume_path) { resumeFile = homeDocument(resume_path); if (!/\.pdf$/i.test(resumeFile)) throw new Error('resume_path must be a .pdf'); }
-        await front(jobTab(tab)); runner.start(jobTab(tab), { resumeFile }); await sleep(1500);
+        if (resume_path) { resumeFile = ownUpload(resume_path) || homeDocument(resume_path); if (!/\.pdf$/i.test(resumeFile)) throw new Error('resume_path must be a .pdf'); }
+        await front(jobTab(tab)); runner.start(jobTab(tab), { resumeFile, coverLetter: cover_letter !== false }); await sleep(1500);
       }
       else if (action === 'continue') runner.continueAfterReview();
       else if (action === 'pause') runner.pause();

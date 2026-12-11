@@ -79,37 +79,47 @@ async function start() {
   bubble(GREETING);
 }
 
-// ── voice: hold the Mic button, or hold the space bar when the box is not focused ──
+// ── voice: click Mic to start (it turns red), click again to stop and send; Esc cancels ──
+// A toggle, not press-and-hold: Autopilot raising the window while it applies used to end a
+// hold (pointer lost), so the recording was dropped as an "accidental tap".
+let cancelled = false;
+const micUi = (on) => {
+  const m = $('mic');
+  m.classList.toggle('rec', on);
+  m.textContent = on ? 'Stop' : 'Mic';
+  m.title = on ? 'Recording… click to stop and send (Esc cancels)' : 'Click to talk, click again to send';
+  m.setAttribute('aria-label', on ? 'Recording… click to stop and send' : 'Click to talk');
+  m.setAttribute('aria-pressed', String(on));
+};
 async function startRec() {
-  if (rec || busy) return;
+  if (rec) return;
   if (!voice.canTranscribe) { $('tip').hidden = false; return; }
   try {
     recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) { bubble('I could not use the microphone. Allow it in your computer\'s privacy settings, or type instead.', 'err'); return; }
-  chunks = [];
-  rec = new MediaRecorder(recStream);
-  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  rec.onstop = async () => {
+  chunks = []; cancelled = false;
+  const r = rec = new MediaRecorder(recStream);
+  r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  r.onstop = async () => {
     recStream.getTracks().forEach(t => t.stop());
-    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+    const blob = new Blob(chunks, { type: r.mimeType || 'audio/webm' });
     rec = null;
-    $('mic').classList.remove('rec');
-    if (blob.size < 2000) return;   // an accidental tap
+    micUi(false);
+    if (cancelled || blob.size < 2000) return;   // cancelled, or an accidental tap
     const dots = typing();
-    try { const r = await A.transcribe(await blob.arrayBuffer(), blob.type); dots.remove(); if (r.text) await send(r.text); } catch (e) { dots.remove(); bubble(clean(e), 'err'); }
+    try {
+      const t = await A.transcribe(await blob.arrayBuffer(), blob.type);
+      dots.remove();
+      if (t.text) { while (busy) await new Promise(res => setTimeout(res, 200)); await send(t.text); }
+    } catch (e) { dots.remove(); bubble(clean(e), 'err'); }
   };
-  rec.start();
-  $('mic').classList.add('rec');
+  r.start();
+  micUi(true);
 }
-const stopRec = () => { if (rec && rec.state === 'recording') rec.stop(); };
-
-$('mic').addEventListener('pointerdown', startRec);
-$('mic').addEventListener('pointerup', stopRec);
-$('mic').addEventListener('pointerleave', stopRec);
-document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !e.repeat && document.activeElement === document.body) { e.preventDefault(); startRec(); }
-});
-document.addEventListener('keyup', (e) => { if (e.code === 'Space') stopRec(); });
+const stopRec = (cancel) => { if (rec && rec.state === 'recording') { cancelled = !!cancel; rec.stop(); } };
+$('mic').addEventListener('click', () => (rec ? stopRec(false) : startRec()));
+window.__dockEsc = () => { if (rec && rec.state === 'recording') { stopRec(true); return true; } return false; };   // the panel's Esc: cancel a recording first
+window.addEventListener('pagehide', () => stopRec(true));
 
 $('form').addEventListener('submit', (e) => { e.preventDefault(); send($('text').value); });
 $('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send($('text').value); } });

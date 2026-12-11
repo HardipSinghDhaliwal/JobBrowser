@@ -11,6 +11,7 @@
 // left to the filler's AI or reported to the person, never guessed here.
 
 const { STATE_NAMES } = require('./finder');
+const { overlay } = require('./resume-facts');
 
 const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -42,7 +43,7 @@ function skillYears(v, q) {
 }
 
 function values(profile = {}, ap = {}) {
-  const p = profile, first = clean(p.legalFirstName || String(p.fullName || '').split(' ')[0]);
+  const p = profile, cur = overlay(profile), first = clean(p.legalFirstName || String(p.fullName || '').split(' ')[0]);
   const last = clean(p.legalLastName || String(p.fullName || '').split(' ').slice(-1)[0]);
   const state = clean(p.state || '').toUpperCase().slice(0, 2);
   const salary = String(p.salary || ap.salary || '').replace(/[^\d]/g, '');
@@ -56,7 +57,7 @@ function values(profile = {}, ap = {}) {
     salary, hourly: String(ap.hourly || (salary ? Math.round(Number(salary) / 2080) : '')),
     years, school: clean(ap.school || p.institutionName), degree: 'Bachelor', major: clean(p.major),
     gradYear: clean(p.graduationYear), gradMonth: clean(ap.gradMonth || 'May'), gpa: clean(ap.gpa),
-    company: clean(ap.currentCompany), title: clean(ap.currentTitle),
+    company: clean(cur.currentCompany || ap.currentCompany), title: clean(cur.currentTitle || ap.currentTitle),   // the resume's job marked Present wins over a stale saved field
     startDate: `${String(start.getMonth() + 1).padStart(2, '0')}/${String(start.getDate()).padStart(2, '0')}/${start.getFullYear()}`,
     today: new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }),
     gender: clean(p.gender || ''), race: clean(p.race || ''), ethnicity: clean(p.ethnicity || ''),

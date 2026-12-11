@@ -72,6 +72,7 @@ const safeCrypto = {
   decrypt: async (buf) => (await safeStorage.decryptStringAsync(buf)).result
 };
 
+let jobSessionRef = null;
 let store = null, oauth = null, browserData = null, browser = null, agent = null;
 
 app.on('web-contents-created', (_e, wc) => {
@@ -82,6 +83,7 @@ app.whenReady().then(async () => {
   if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error(process.platform === 'darwin' ? 'Secure storage (Keychain) is not available.' : 'Secure storage is not available.');
 
   const jobSession = session.fromPartition('persist:jobbrowser');
+  jobSessionRef = jobSession;
   const extSession = session.fromPartition('persist:jb-ext');
   lockDown(jobSession);
   lockDown(extSession);
@@ -314,5 +316,6 @@ app.on('before-quit', (e) => {
   if (oauth) oauth.close();
   if (agent) agent.close();
   try { if (browser) browser.saveSession(); } catch (_) {}
-  Promise.all([store.close(), browserData ? browserData.close() : null]).finally(() => app.quit());
+  // Write cookies to disk now: a rebuild that kills the app must not lose the logins.
+  Promise.all([jobSessionRef ? jobSessionRef.cookies.flushStore().catch(() => {}) : null, store.close(), browserData ? browserData.close() : null]).finally(() => app.quit());
 });

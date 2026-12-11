@@ -153,6 +153,15 @@ class Tabs {
       cw.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) setImmediate(() => this.create(url)); return { action: 'deny' }; });
       cw.on('will-navigate', (e, url) => { if (!/^https?:\/\//i.test(url)) e.preventDefault(); });
       cw.on('will-attach-webview', (e) => e.preventDefault());
+      // Esc or Cmd/Ctrl+W closes it; once it is gone the opener tab is in front again.
+      cw.on('before-input-event', (e, i) => {
+        if (i.type === 'keyDown' && (i.key === 'Escape' || ((i.meta || i.control) && i.key.toLowerCase() === 'w'))) { e.preventDefault(); if (!child.isDestroyed()) child.close(); }
+      });
+      child.once('closed', () => {
+        if (!this.tabs.has(t.id)) return;
+        this.activate(t.id);
+        if (this.win && !this.win.isDestroyed()) { this.win.focus(); t.view.webContents.focus(); }
+      });
       if (this.onPopup) this.onPopup(child, t);
     });
     wc.on('will-navigate', (e, url) => {

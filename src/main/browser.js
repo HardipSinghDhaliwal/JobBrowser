@@ -10,6 +10,7 @@
 const path = require('path');
 const fs = require('fs');
 const { Menu, clipboard, shell, dialog, app } = require('electron');
+const { isPopup, popupBounds } = require('./popup');
 
 const HISTORY_MAX = 5000;
 const CLOSED_MAX = 25;
@@ -175,13 +176,15 @@ function makeBrowser({ tabs, data, jobSession, extSession, toShell }) {
     Menu.buildFromTemplate(items).popup({ window: tabs.win });
   }
 
-  // Sign-in and other popups (window.open with features) stay real windows,
-  // so the page that opened them gets its answer back; links and plain
-  // window.open become tabs.
-  function windowOpen(t, { url, disposition }) {
+  // Sign-in and other popups (window.open with a size) stay real child
+  // windows of the main one, in the opener's session, so the page that opened
+  // them gets its answer back; links and plain window.open become tabs.
+  function windowOpen(t, { url, disposition, features }) {
     if (!/^https?:|^about:blank$/.test(url)) return { action: 'deny' };
-    if (disposition === 'new-window') {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, parent: undefined, autoHideMenuBar: true,
+    if (isPopup({ disposition, features })) {
+      const b = popupBounds(features, tabs.win.getBounds());
+      return { action: 'allow', overrideBrowserWindowOptions: { ...b, parent: tabs.win, modal: false, minimizable: false, fullscreenable: false,
+        autoHideMenuBar: true, show: true,
         webPreferences: { session: jobSession, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } } };
     }
     setImmediate(() => tabs.create(url, { active: disposition !== 'background-tab' }));

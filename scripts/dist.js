@@ -73,5 +73,10 @@ const FUSES = (FuseV1Options) => ({
   let identity = null;
   try { identity = /"JobBrowser Dev"/.test(execFileSync('security', ['find-identity', '-p', 'codesigning'], { encoding: 'utf8' })) ? 'JobBrowser Dev' : null; } catch (_) {}
   if (identity) execFileSync('codesign', ['--force', '--deep', '--sign', identity, app], { stdio: 'inherit' });
+  if (identity) {
+    // The Keychain's "Always Allow" is tied to this designated requirement (bundle id + the certificate): it must read the same on every build.
+    const dr = execFileSync('codesign', ['-d', '-r-', app], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    console.log(dr.split('\n').pop());
+  } else console.warn('WARNING: no "JobBrowser Dev" certificate: ad-hoc signed, so macOS may deny the saved logins\' Keychain key and sign you out of every site.');
   console.log('built ' + app + (identity ? ' (signed: JobBrowser Dev; fuses set)' : ' (ad-hoc signed; fuses set)'));
 })().catch((e) => { console.error(e.message); process.exit(1); });

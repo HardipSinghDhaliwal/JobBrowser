@@ -11,7 +11,7 @@ const mod = process.argv[2] === 'indeed' ? require(R + 'indeed.js').makeIndeed :
   const rules = { text: answers.textRules(v), wrong: answers.wrongRules(v), choice: answers.choiceRules(v) };
   const tab = Number(/Tab (\d+)/.exec(await call('open_tab', { url: 'about:blank' }))[1]);
   if (process.argv[3] === 'search') {
-    const cfg = { minHourly: 30, remoteOk: false, areas: ['San Francisco', 'Bay Area', 'San Jose', 'Oakland', 'Fremont', 'Palo Alto', 'Santa Clara', 'Sunnyvale'] };
+    const cfg = { minHourly: 30, remoteOk: false, areas: [] };
     if (process.argv[2] === 'linkedin') require(R + 'linkedin.js');
     const r = await site.search(cfg, tab, (p) => process.stderr.write(p + '\n'));
     console.log(JSON.stringify(r.jobs.slice(0, 15).map(j => [j.title.slice(0, 60), j.url, j.pay]), null, 0), 'blocked', r.blocked);

@@ -107,15 +107,15 @@ const SPAM = spamRegex(DEFAULT_SPAM);
 // Title alone: an IT / support role, not senior, manager or unrelated.
 const titleFits = (title, cfg = {}) => (cfg.include ? new RegExp(cfg.include, 'i') : FIT).test(title) && !(cfg.exclude ? new RegExp(cfg.exclude, 'i') : NOPE).test(title);
 
-// cfg: { minHourly, areas: [ 'San Francisco', … ], remoteOk, include, exclude }
+// cfg: { minHourly, areas: [ 'Austin', … ] (empty = anywhere), remoteOk, include, exclude }
 function fits(job, cfg = {}) {
   const include = cfg.include ? new RegExp(cfg.include, 'i') : FIT;
   const exclude = cfg.exclude ? new RegExp(cfg.exclude, 'i') : NOPE;
   if (!include.test(job.title) || exclude.test(job.title)) return { ok: false, why: 'title' };
   const loc = job.location || '';
   if (ABROAD.test(loc) && !/United States|\bUS\b|USA/.test(loc)) return { ok: false, why: 'location' };
-  const areas = (cfg.areas && cfg.areas.length ? cfg.areas : ['San Francisco', 'Bay Area']).map(a => a.trim()).filter(Boolean);
-  const local = areas.some(a => loc.toLowerCase().includes(a.toLowerCase()));
+  const areas = (cfg.areas || []).map(a => a.trim()).filter(Boolean);
+  const local = !areas.length || areas.some(a => loc.toLowerCase().includes(a.toLowerCase()));
   const remote = /remote/i.test(loc) && !ABROAD.test(loc);
   if (!local && !(cfg.remoteOk !== false && remote)) return { ok: false, why: 'location' };
   if (SPAM.test(job.company || '') || SPAM.test(job.title) || SPAM.test(job.location || '')) return { ok: false, why: 'spam' };

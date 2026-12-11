@@ -44,7 +44,7 @@ function skillYears(v, q) {
 function values(profile = {}, ap = {}) {
   const p = profile, first = clean(p.legalFirstName || String(p.fullName || '').split(' ')[0]);
   const last = clean(p.legalLastName || String(p.fullName || '').split(' ').slice(-1)[0]);
-  const state = clean(p.state || 'CA').toUpperCase().slice(0, 2);
+  const state = clean(p.state || '').toUpperCase().slice(0, 2);
   const salary = String(p.salary || ap.salary || '').replace(/[^\d]/g, '');
   const years = String(ap.years || p.yearsExp || '').replace(/[^\d]/g, '') || '0';
   const start = new Date(Date.now() + 10 * 864e5);
@@ -59,7 +59,8 @@ function values(profile = {}, ap = {}) {
     company: clean(ap.currentCompany), title: clean(ap.currentTitle),
     startDate: `${String(start.getMonth() + 1).padStart(2, '0')}/${String(start.getDate()).padStart(2, '0')}/${start.getFullYear()}`,
     today: new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }),
-    gender: clean(p.gender || 'Male'), race: clean(p.race || ''), raceDetail: clean(ap.raceDetail || ''),
+    gender: clean(p.gender || ''), race: clean(p.race || ''), ethnicity: clean(p.ethnicity || ''),
+    veteran: clean(p.veteranStatus || ''), disability: clean(p.disabilityStatus || ''), raceDetail: clean(ap.raceDetail || ''),
     pronouns: clean(ap.pronouns || ''), languages: clean(p.languages || 'English'),
     citizen: /citizen/i.test(String(p.workAuth || 'Citizen')), naturalBorn: ap.naturalBorn !== false,
     howHeard: clean(ap.howHeard || 'Company careers website'),
@@ -142,20 +143,37 @@ function wrongRules(v) {
   ];
 }
 
+// Voluntary self-identification: only what the profile says, else a "decline to answer" option, else nothing.
+const DECLINE = /decline|don.t wish|do not wish|prefer not|choose not|rather not|not (wish )?to (say|disclose|answer|identify)/i;
+function eeoRules(v) {
+  const first = (...res) => res.filter(Boolean);
+  const gender = /^(male|man|m)$/i.test(v.gender) ? /^(Male|Man)\b/i : /^(female|woman|f)$/i.test(v.gender) ? /^(Female|Woman)\b/i : v.gender && new RegExp('^' + esc(v.gender) + '\\b', 'i');
+  const eth = v.ethnicity, notHisp = /^(not|non|no)\b/i.test(eth) || /^(not|non)[- ]/i.test(eth);
+  const hispanic = !/hispanic|latino/i.test(eth) ? null : notHisp ? /^(No\b|Not Hispanic)/i : /^(Yes\b|Hispanic|Latino)/i;
+  const vet = v.veteran, notVet = /\b(not|non)\b|^no\b/i.test(vet);
+  const veteran = !vet ? null : notVet ? /not a (protected )?veteran|^I am not|^No\b/i : /^Yes\b|^(?!.*\b(not|no)\b).*veteran/i;
+  const dis = v.disability, noDis = /^no\b|\b(not|don.t|do not)\b/i.test(dis);
+  const disability = !dis ? null : noDis ? /^No\b|don.t have|do not have/i : /^Yes\b|^(?!.*\b(not|no|don.t)\b).*have a disability/i;
+  return {
+    gender: first(gender, DECLINE), hispanic: first(hispanic, DECLINE), veteran: first(veteran, DECLINE), disability: first(disability, DECLINE),
+    race: first(v.raceDetail && new RegExp('^' + esc(v.raceDetail), 'i'), v.race && new RegExp('^' + esc(v.race), 'i'), DECLINE)
+  };
+}
+
 // Radio groups and dropdowns: question → option pattern (or a function of the option list).
 function choiceRules(v) {
-  const raceFirst = [v.raceDetail && new RegExp('^' + esc(v.raceDetail), 'i'), v.race && new RegExp('^' + esc(v.race), 'i'), /^Asian/i].filter(Boolean);
+  const eeo = eeoRules(v);
   return [
     [/^(phone )?(number )?type\b/i, /^Mobile/i],
     [/country|nation\b/i, [/^United States( of America)?$/i, /^(US|USA|U\.S\.A?\.?)$/i, /^United States/i]],
     [/qualified applicants are considered|equal (employment )?opportunity|\beeo\b/i, /understand|acknowledge|^Yes|agree/i],
-    [/hispanic|latino/i, /^(No\b|Not Hispanic)/i],
-    [/race|ethnic/i, raceFirst],
-    [/gender identity|^gender|\bsex\b/i, new RegExp('^(' + esc(v.gender) + '|Man|Male)\\b', 'i')],
+    [/hispanic|latino/i, eeo.hispanic],
+    [/race|ethnic/i, eeo.race],
+    [/gender identity|^gender|\bsex\b/i, eeo.gender],
     [/sexual orientation|transgender/i, null],
     [/pronoun/i, [v.pronouns && new RegExp('^' + esc(v.pronouns.split('/')[0]), 'i'), /^He\b/i].filter(Boolean)],
-    [/veteran/i, /not a (protected )?veteran|^I am not|^No\b/i],
-    [/disabilit/i, /^No\b|don.t have|do not have/i],
+    [/veteran/i, eeo.veteran],
+    [/disabilit/i, eeo.disability],
     [/natural-born|naturalized/i, v.naturalBorn ? /natural-born/i : /naturalized/i],
     [/u\.?s\.? person|citizen/i, v.citizen ? /U\.?S\.? citizen|^Yes/i : /^No/i],
     [/\b(require|need)s? (visa |employment |immigration )?sponsor|\bwill you\b[^?]*\bsponsor|immigration case/i, /^No/i],   // asks about the need: before "authorized" so it wins
@@ -178,7 +196,11 @@ function choiceRules(v) {
       return held == null ? null : opts.find(o => (held ? /^(Yes|True)\b/i : /^(No|False)\b/i).test(o)) || null;
     }],
     [/acknowledge|agree|consent|confirm|certify|attest|privacy|arbitrat|read the|understand|ai policy/i, /I agree|I understand|I acknowledge|I confirm|I will read|^Yes|Acknowledge|agree|accept|reviewed/i],
-    [/do you (currently )?live in (?!california|the (sf |san francisco )?bay|ca\b)/i, /^No/i],
+    [/do you (currently )?live in /i, (opts, q) => {
+      const here = [v.city, v.state, v.stateName].map(s => String(s || '').trim().toLowerCase()).filter(Boolean);
+      if (!here.length || here.some(h => q.toLowerCase().includes(h))) return null;
+      return opts.find(o => /^No/i.test(o)) || null;
+    }],
     [/within \d+ miles|commut|on-?site|in-?office|in person|hybrid|relocat|travel|weekend|overtime|shift|18|of age|driver'?s? licen|background|drug|able to|willing|comfortable/i, /^Yes/i],
     [/experience|familiar|proficien|have you (ever )?(used|supported|worked|administered|managed|configured|troubleshot|provided|deployed)|do you have/i,
       (opts, q) => { const named = skillsIn(q); return named.length && named.every(k => v.resumeSkills.includes(k)) ? opts.find(o => /^(Yes|True)\b/i.test(o)) || null : null; }]
@@ -214,4 +236,4 @@ function pickText(rules, label) {
   return r ? (typeof r[1] === 'function' ? r[1](label) : r[1]) : null;
 }
 
-module.exports = { certHeld, isCertQ, recheck, skillYears, skillAsked, values, textRules, wrongRules, choiceRules, pickChoice, pickText, yearsOption };
+module.exports = { eeoRules, certHeld, isCertQ, recheck, skillYears, skillAsked, values, textRules, wrongRules, choiceRules, pickChoice, pickText, yearsOption };

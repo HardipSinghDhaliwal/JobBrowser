@@ -1,7 +1,8 @@
 // node applied.js "<company>" ["<title>"] — has the person already applied? Checks the
 // Claude memory log (Submitted table) and the Indeed Applied list cache (refresh with --refresh-indeed).
 const fs = require('fs'), os = require('os'), path = require('path');
-const LOG = path.join(os.homedir(), '.claude/projects/-Users-hardipdhaliwal/memory/job-applications-log.md');
+const CLAUDE_LOG = path.join(os.homedir(), '.claude/projects', '-' + os.homedir().slice(1).replace(/\//g, '-'), 'memory/job-applications-log.md');
+const LOG = process.env.JOB_APPLICATIONS_LOG || (fs.existsSync(CLAUDE_LOG) ? CLAUDE_LOG : path.join(os.homedir(), 'Library/Application Support/jobbrowser/job-applications-log.md'));
 const CACHE = path.join(os.homedir(), 'Library/Application Support/jobbrowser/indeed-applied.txt');
 const norm = (s) => String(s || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\b(inc|llc|ltd|corp(oration)?|co|the|usa)\b\.?/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 // Same company: one name contains the other, or both start with the same two words

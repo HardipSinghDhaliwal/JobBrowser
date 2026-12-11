@@ -21,7 +21,7 @@ function makeIndeed(call, fix) {
 
   async function search(cfg, tab, onProgress = () => {}) {
     const out = [], seen = new Set();
-    const places = [(cfg.areas && cfg.areas[0]) ? `${cfg.areas[0]}, CA` : 'San Francisco Bay Area, CA'];
+    const places = [(cfg.areas && cfg.areas[0]) ? cfg.areas[0] : 'United States'];
     if (cfg.remoteOk !== false) places.push('Remote');
     let n = 0;
     for (const l of places) for (const q of SEARCHES) {

@@ -6,8 +6,7 @@ const os = require('os');
 const path = require('path');
 const { DEFAULT_SPAM } = require('./screen');
 
-const AREAS = ['San Francisco', 'Bay Area', 'San Jose', 'Oakland', 'Palo Alto', 'Mountain View', 'Sunnyvale', 'Santa Clara', 'Fremont',
-  'San Mateo', 'Redwood City', 'Menlo Park', 'Foster City', 'Emeryville', 'Pleasanton', 'San Ramon', 'Hayward', 'Berkeley', 'Milpitas', 'Newark'];
+const AREAS = [];   // no default places: the user chooses (empty = anywhere)
 const DEFAULTS = { currentCompany: '', currentTitle: '', gpa: '', raceDetail: '', pronouns: '', naturalBorn: true, minHourly: 30,
   batchSize: 30, areas: AREAS.join(', '), remoteOk: true, autoSubmit: false, submitMode: 'stop', boards: '', sources: 'greenhouse,ashby,lever,workable,smartrecruiters',
   // Screening (screen.js): skip postings that ask for more years / shorter contracts / part-time / a language you don't speak / spam companies.

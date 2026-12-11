@@ -58,3 +58,29 @@ test('certification questions: Yes only for a held cert, driver license untouche
   assert.ok(a.recheck('Do you have the following license or certification: CompTIA A+?'));
   assert.ok(!a.recheck("Do you have a valid driver's license?"));
 });
+
+test('EEO answers come from the profile only', () => {
+  const pick = (profile, q, opts, ap) => a.pickChoice(a.choiceRules(a.values(profile, ap)), q, opts);
+  const G = ['Male', 'Female', 'Decline to self identify'], H = ['Yes', 'No', "I don't wish to answer"];
+  const R = ['Asian', 'White', 'Black or African American', 'I do not wish to answer'];
+  const V = ['I am not a protected veteran', 'I identify as one or more protected veteran', "I don't wish to answer"];
+  const D = ['Yes, I have a disability', "No, I don't have a disability", "I don't wish to answer"];
+  const she = { gender: 'Female', race: 'White', ethnicity: 'Hispanic or Latino', veteranStatus: 'I am a protected veteran', disabilityStatus: 'Yes' };
+  assert.strictEqual(pick(she, 'Gender', G), 'Female');
+  assert.strictEqual(pick(she, 'Race', R), 'White');
+  assert.strictEqual(pick(she, 'Are you Hispanic/Latino?', H), 'Yes');
+  assert.strictEqual(pick(she, 'Veteran status', V), 'I identify as one or more protected veteran');
+  assert.strictEqual(pick(she, 'Disability status', D), 'Yes, I have a disability');
+  assert.strictEqual(pick({}, 'Gender', G), 'Decline to self identify');
+  assert.strictEqual(pick({}, 'Race', R), 'I do not wish to answer');
+  assert.strictEqual(pick({}, 'Are you Hispanic/Latino?', H), "I don't wish to answer");
+  assert.strictEqual(pick({}, 'Veteran status', V), "I don't wish to answer");
+  assert.strictEqual(pick({}, 'Disability status', D), "I don't wish to answer");
+  assert.strictEqual(pick({}, 'Gender', ['Male', 'Female']), null);
+  const me = { gender: 'Male', race: 'Asian', ethnicity: 'Not Hispanic or Latino', veteranStatus: 'I am not a veteran', disabilityStatus: 'No' };
+  assert.strictEqual(pick(me, 'Gender', G), 'Male');
+  assert.strictEqual(pick(me, 'Race', R), 'Asian');
+  assert.strictEqual(pick(me, 'Are you Hispanic/Latino?', H), 'No');
+  assert.strictEqual(pick(me, 'Veteran status', V), 'I am not a protected veteran');
+  assert.strictEqual(pick(me, 'Disability status', D), "No, I don't have a disability");
+});

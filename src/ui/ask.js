@@ -28,7 +28,7 @@
         }
       }
       if (c.busy) log.append(mk('p', { className: 'typing', textContent: 'Claude is reading the page' }, mk('span', { className: 'dots' })));
-      const input = mk('textarea', { rows: 2, placeholder: 'Why is it stuck? What does this page want?', value: c.draft });
+      const input = mk('textarea', { rows: 2, 'aria-label': 'Message to Claude', value: c.draft });
       input.addEventListener('input', () => { c.draft = input.value; });
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
       input.addEventListener('blur', () => setTimeout(() => window.dispatchEvent(new Event('ask-idle')), 0));

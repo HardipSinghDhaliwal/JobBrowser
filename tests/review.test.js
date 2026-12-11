@@ -8,16 +8,16 @@ const answers = require('../src/main/answers');
 const settings = require('../src/main/autopilot-settings');
 const { openScreen, postingText } = require('../src/main/opentime');
 
-const profile = { fullName: 'Hardip Singh', legalFirstName: 'Hardip', legalLastName: 'Singh', email: 'hs@example.com', phone: '(510) 555-0147',
-  streetAddress: '100 Main St', city: 'Fremont', state: 'CA', zipCode: '94538', linkedin: 'https://www.linkedin.com/in/hardip-singh', degree: 'BS',
+const profile = { fullName: 'Alex Doe', legalFirstName: 'Alex', legalLastName: 'Doe', email: 'ad@example.com', phone: '(510) 555-0147',
+  streetAddress: '100 Main St', city: 'Fremont', state: 'CA', zipCode: '94538', linkedin: 'https://www.linkedin.com/in/alex-doe', degree: 'BS',
   workAuth: 'Citizen', yearsExp: '3', baseResumeTex: 'Windows macOS help desk troubleshooting', resumeFacts: 'Acme IT  Jan 2021 - Mar 2023' };
 const v = answers.values(profile, {});
 const run = (lines_, text = '', extra = {}) => review({ items: itemsOf(lines_, text), text, v, profile, totalYears: totalYears(profile, v), today: new Date(2026, 11, 9), ...extra });
 const tb = (ref, label, value, req = true) => `[${ref}] textbox "${label}" value="${value}"${req ? ' required' : ''}`;
 
 test('review: a clean form passes with nothing to fix', () => {
-  const r = run([tb('e1', 'City', 'Fremont'), tb('e2', 'ZIP', '94538'), tb('e3', 'Email', 'HS@example.com'), tb('e4', 'Phone', '510-555-0147'),
-    tb('e5', 'LinkedIn Profile', 'https://www.linkedin.com/in/hardip-singh')]);
+  const r = run([tb('e1', 'City', 'Fremont'), tb('e2', 'ZIP', '94538'), tb('e3', 'Email', 'AD@example.com'), tb('e4', 'Phone', '510-555-0147'),
+    tb('e5', 'LinkedIn Profile', 'https://www.linkedin.com/in/alex-doe')]);
   assert.deepStrictEqual(r, { pass: true, fixes: [], problems: [] });
 });
 
@@ -29,7 +29,7 @@ test('review: the old Fresno address is fixed to the profile address', () => {
 });
 
 test('review: a wrong address only in the Review text is a problem', () => {
-  const r = run([], 'Review your application\nAddress\n42 Old Mill Rd, Anytown, CA 90000\nEmail\nhs@example.com');
+  const r = run([], 'Review your application\nAddress\n42 Old Mill Rd, Anytown, CA 90000\nEmail\nad@example.com');
   assert.strictEqual(r.pass, false);
   assert.strictEqual(r.problems[0].field, 'address');
   assert.match(r.problems[0].found, /Anytown, CA 90000/);
@@ -39,12 +39,12 @@ test('review: a wrong address only in the Review text is a problem', () => {
 test('review: name, email and phone mismatches are problems', () => {
   const r = run([tb('e1', 'First name', 'Harpreet'), tb('e2', 'Email', 'other@x.com'), tb('e3', 'Phone', '415-555-9999')]);
   assert.deepStrictEqual(r.problems.map(p => p.field), ['first name', 'email', 'phone']);
-  assert.deepStrictEqual(run([tb('e1', 'Full name', 'hardip m SINGH')]).problems, []);
+  assert.deepStrictEqual(run([tb('e1', 'Full name', 'alex m DOE')]).problems, []);
 });
 
 test('review: LinkedIn URL without https/www is fixed; another handle is a problem', () => {
-  const a = run([tb('e1', 'LinkedIn URL', 'linkedin.com/in/hardip-singh')]);
-  assert.deepStrictEqual(a.fixes.map(f => [f.from, f.to]), [['linkedin.com/in/hardip-singh', 'https://www.linkedin.com/in/hardip-singh']]);
+  const a = run([tb('e1', 'LinkedIn URL', 'linkedin.com/in/alex-doe')]);
+  assert.deepStrictEqual(a.fixes.map(f => [f.from, f.to]), [['linkedin.com/in/alex-doe', 'https://www.linkedin.com/in/alex-doe']]);
   const b = run([tb('e1', 'LinkedIn URL', 'https://www.linkedin.com/in/someone-else')]);
   assert.strictEqual(b.fixes.length, 0);
   assert.strictEqual(b.problems[0].field, 'LinkedIn');

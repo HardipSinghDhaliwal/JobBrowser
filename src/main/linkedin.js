@@ -15,8 +15,7 @@ const { pickChoice, recheck } = require('./answers');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const refOf = (l) => /^\[(\w+)\]/.exec(l)[1];
 const SEARCHES = ['help desk', 'IT support', 'desktop support', 'technical support', 'IT specialist', 'systems administrator'];
-const EEO = [[/gender|sex\b/i, /^(male|man)$/i], [/hispanic|latino/i, /^(no|not hispanic)/i], [/race|ethnic/i, /south asian|^asian/i],
-  [/veteran/i, /not a (protected )?veteran|^no\b|i am not/i], [/disabilit/i, /^no\b|don.t have|do not have/i]];
+const EEO = /gender|sex\b|hispanic|latino|race|ethnic|veteran|disabilit/i;   // answers come from the profile via rules.choice
 
 function makeLinkedIn(call, fix) {
   const snap = async (tab) => (await call('snapshot', { tab, text_limit: 0 })).split('\n');
@@ -79,14 +78,14 @@ function makeLinkedIn(call, fix) {
         continue;
       }
       if (/authori[sz]ed/i.test(q)) { await act('click', { tab, ref: opts[0].ref }); continue; }   // "Yes - without sponsorship" first
-      const rule = EEO.find(([re]) => re.test(q));
+      const isEeo = EEO.test(q);
       const i = page.findIndex(x => x.replace(/\*$/, '').trim() === q || x.startsWith(q));
-      if (!rule || i < 0) continue;
+      if (!isEeo || i < 0) continue;
       const others = [...groups.keys()].filter(k => k !== q);
       let end = page.findIndex((x, j) => j > i && others.some(k => x.replace(/\*$/, '').trim() === k));
       if (end < 0) end = Math.min(page.length, i + 200);
       const names = page.slice(i + 1, end).filter(x => x.length < 90 && !/^(\*|required|This field is required)$/i.test(x)).slice(-opts.length);
-      const k = names.findIndex(n => rule[1].test(n));
+      const pick = pickChoice(rules.choice, q, names), k = pick == null ? -1 : names.indexOf(pick);
       if (k >= 0) await act('click', { tab, ref: opts[k].ref });
     }
     return unknown;

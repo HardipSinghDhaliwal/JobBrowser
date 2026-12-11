@@ -5,6 +5,7 @@
 // page-by-page flow (prepareSite). `ctl()` gives the live { paused, stopNow } of the Autopilot run.
 
 const finder = require('./finder');
+const { pageKey } = require('./jobdesc');
 const { openScreen } = require('./opentime');
 const { screenPrefs } = require('./autopilot-settings');
 
@@ -83,8 +84,9 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
       return;
     }
     // The filler writes essays from savedTailorDesc: point it at this job, put the old one back after.
-    const before = store.local.get('savedTailorDesc').savedTailorDesc;
-    store.local.set({ savedTailorDesc: `${job.title} at ${job.company}\n\n${job.description || ''}`.slice(0, 8000) });
+    const prev = store.local.get(['savedTailorDesc', 'savedTailorDescKey']);
+    const before = prev.savedTailorDesc;
+    store.local.set({ savedTailorDesc: `${job.title} at ${job.company}\n\n${job.description || ''}`.slice(0, 8000), savedTailorDescKey: pageKey(tab.view.webContents.getURL()) });
     try {
       log(job.id, 'Starting the filler');
       await agent.call('autofill', { action: 'start', tab });
@@ -108,7 +110,7 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
       update(job.id, { status: flags.length ? 'needs-you' : 'ready', changes: r.changes, todo: flags, essays: r.essays, summary, runnerMsg: rs.message || '' });
       await reviewAndMark(job.id, tab);
     } finally {
-      store.local.set({ savedTailorDesc: before == null ? '' : before });
+      store.local.set({ savedTailorDesc: before == null ? '' : before, savedTailorDescKey: prev.savedTailorDescKey || '' });
     }
   }
   return { prepare };

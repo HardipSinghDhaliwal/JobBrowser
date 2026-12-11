@@ -46,11 +46,11 @@
         <p class="note warn" id="siteWarn" hidden>Indeed and LinkedIn don't allow automated applying in their terms and may limit or close your account. Indeed also caps applications per day and shows CAPTCHAs you'll need to tick.</p>
       </fieldset>
       <div class="grid">
-        <label>Current employer<input name="currentCompany" placeholder="e.g. Cisco"></label>
-        <label>Current job title<input name="currentTitle" placeholder="e.g. IT Support Analyst"></label>
-        <label>GPA (if asked)<input name="gpa" placeholder="e.g. 3.5"></label>
-        <label>Race, if a form splits it<input name="raceDetail" placeholder="e.g. South Asian"></label>
-        <label>Pronouns<input name="pronouns" placeholder="e.g. He/him"></label>
+        <label>Current employer<input name="currentCompany"></label>
+        <label>Current job title<input name="currentTitle"></label>
+        <label>GPA (if asked)<input name="gpa"></label>
+        <label>Race, if a form splits it<input name="raceDetail"></label>
+        <label>Pronouns<input name="pronouns"></label>
         <label>Minimum pay ($/hour)<input name="minHourly" type="number" min="0" step="1"></label>
         <label>Applications per run<input name="batchSize" type="number" min="1" max="100"></label>
         <label class="row"><input name="remoteOk" type="checkbox"> Include remote (US) jobs</label>
@@ -68,14 +68,14 @@
         <div class="grid">
           <label>Asks for more than this many years<input name="maxYearsAsked" type="number" min="0" max="30" step="1"></label>
           <label>Contract shorter than this many months<input name="minContractMonths" type="number" min="0" max="120" step="1"></label>
-          <label>Languages I speak (comma separated)<input name="languages" placeholder="English, Spanish"></label>
-          <label>Extra spam companies (comma separated)<input name="spam" placeholder="added to the built-in list"></label>
+          <label>Languages I speak (comma separated)<input name="languages"></label>
+          <label>Extra spam companies (comma separated)<input name="spam"></label>
           <label class="row"><input name="allowPartTime" type="checkbox"> Allow part-time jobs</label>
         </div>
-        <label>Files of jobs I already applied to (comma separated paths; .md log tables or "company | title" lines)<input name="appliedFiles" placeholder="~/notes/applications.md"></label>
+        <label>Files of jobs I already applied to (comma separated paths; .md log tables or "company | title" lines)<input name="appliedFiles"></label>
       </fieldset>
       <label>Cities (comma separated)<textarea name="areas" rows="2"></textarea></label>
-      <label>Hiring boards to search (blank = built-in list of ~120 companies) <textarea name="boards" rows="2" placeholder="greenhouse:stripe ashby:openai lever:palantir"></textarea></label>
+      <label>Hiring boards to search (blank = built-in list of ~120 companies) <textarea name="boards" rows="2"></textarea></label>
       <div class="buttons"><span id="saved" aria-live="polite"></span><button type="submit">Save</button></div>
     </form>
   </details>

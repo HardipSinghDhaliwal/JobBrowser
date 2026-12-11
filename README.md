@@ -68,7 +68,7 @@ Open a terminal in this folder, run `claude`, and paste this first message (edit
 Help me apply for jobs using JobBrowser (this repo), not Chrome. It is open with Claude control on
 (the `jobbrowser` MCP server).
 
-About me: I'm looking for [job type, e.g. IT support / help desk] in [area, e.g. SF Bay Area] or US remote.
+About me: I'm looking for [job type, e.g. IT support / help desk] in [area, e.g. Austin TX] or US remote.
 Filter: at least [$X/hr], contracts of 12+ months, roles that fit my resume. Skip aggregator / reposting
 sites. My standard answers: authorized to work in the US [yes/no], need sponsorship [yes/no], salary
 [$X], start [immediately], [demographics or "decline"]. Save these to your memory.

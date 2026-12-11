@@ -1,4 +1,4 @@
-// LinkedIn like before: search (Easy Apply, past week, Bay Area + remote), then apply one by one; submit only when nothing is left.
+// LinkedIn like before: search (Easy Apply, past week, chosen areas + remote), then apply one by one; submit only when nothing is left.
 const call = require('./call');
 const R = require('path').join(__dirname, '..', '..', 'src', 'main') + '/';
 const answers = require(R + 'answers.js'); const { makeFixups } = require(R + 'fixups.js'); const { makeLinkedIn } = require(R + 'linkedin.js'); const finder = require(R + 'finder.js');

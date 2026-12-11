@@ -42,7 +42,7 @@ function parseAnswerBank(text) {
     return q && a ? { q: q.trim(), a: a.trim() } : null;
   }).filter(Boolean);
 }
-const pageKey = (u) => { try { const x = new URL(u); return x.origin + x.pathname.replace(/\/$/, ''); } catch (_) { return String(u || ''); } };
+const { pageKey, pickJobDescription } = require('./jobdesc');
 
 function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts }) {
   const { JafFill } = require(path.join(coreRoot, 'fill.js'));
@@ -79,7 +79,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
   function profile() {
     const all = store.local.get(null);
     return { all, opts: { resumeSlot: worker.resumeSlot, resumeFacts: all.resumeFacts || '', answerBank: parseAnswerBank(all.answerBank),
-      jobDescription: all.savedTailorDesc || run.postingText || '', autoAgree: all.autoAgree === true } };
+      jobDescription: pickJobDescription({ saved: all.savedTailorDesc, savedKey: all.savedTailorDescKey, startKey: run.startKey, postingText: run.postingText }), autoAgree: all.autoAgree === true } };
   }
 
   async function upload(tab, fields) {
@@ -178,7 +178,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
 
     // The posting, for answers such as why this role: the grabbed one in
     // Tailor, else the first page's own text.
-    if (run.page === 1 && !run.postingText) run.postingText = await tab.frames.evaluate(0, 'document.body ? document.body.innerText.slice(0, 6000) : ""').catch(() => '');
+    if (!run.postingText || run.postingText.length < 300) run.postingText = await tab.frames.evaluate(0, 'document.body ? document.body.innerText.slice(0, 6000) : ""').catch(() => '');
     step(`Page ${run.page}: filling`);
     const { all, opts } = profile();
     const rep = await JafFill.run(host, all, { ...opts, url: scan.url });

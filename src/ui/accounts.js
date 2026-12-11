@@ -9,7 +9,6 @@ function render(v) {
   $('on').checked = !!v.on;
   $('email').value = v.email || '';
   $('password').value = '';
-  $('password').placeholder = v.hasPassword ? 'Saved (type to replace)' : 'Not set';
   const ul = $('sites');
   ul.textContent = '';
   const hosts = Object.keys(v.sites || {}).sort();

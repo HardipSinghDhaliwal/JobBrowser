@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const v = answers.values(profile, ap); const rules = { text: answers.textRules(v), wrong: answers.wrongRules(v), choice: answers.choiceRules(v) };
   const ind = makeIndeed(call, makeFixups(call));
   let work = Number(/Tab (\d+)/.exec(await call('open_tab', { url: 'about:blank' }))[1]);
-  const cfg = { minHourly: 30, remoteOk: true, areas: ['San Francisco Bay Area'] };
+  const cfg = { minHourly: 30, remoteOk: true, areas: [] };
   const r0 = await ind.search(cfg, work, (p) => console.log('…', p));
   const jobs = r0.jobs.filter(j => finder.titleFits(j.title) && !finder.SPAM.test(j.title));
   console.log('FOUND', r0.jobs.length, 'fitting titles', jobs.length, r0.blocked ? 'BLOCKED by Cloudflare' : '');

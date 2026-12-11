@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { patchScan } = require('./shadow-walk');
 
 const TYPED = new Set(['text', 'email', 'tel', 'url', 'number', 'textarea']);
 // CAPTCHA widgets are never read or filled (their inner fields are not questions).
@@ -20,7 +21,7 @@ const CLICKED = new Set(['radio', 'checkbox', 'yesno']);
 
 function makeEngineHost({ tab, coreRoot, worker, control, log }) {
   const fm = tab.frames;
-  const source = ['page-collect.js', 'page-apply.js'].map(f => fs.readFileSync(path.join(coreRoot, f), 'utf8')).join('\n;\n') + '\n;true';
+  const source = ['page-collect.js', 'page-apply.js'].map(f => fs.readFileSync(path.join(coreRoot, f), 'utf8')).join('\n;\n') + `\n;(${patchScan.toString()})();true`;
   const local = (id) => id.slice(id.indexOf('::') + 2);
   const q = JSON.stringify;
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));

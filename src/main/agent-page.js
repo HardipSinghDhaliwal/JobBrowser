@@ -12,7 +12,7 @@
 //   call('focus', n, clear) / call('setValue', n, text) / call('selectOption', n, want) …
 //   elementExpr(n)          → an expression returning element n (for DOM.setFileInputFiles)
 
-function pageLib() {
+function pageLib(walkDeep, customButton, innerNative) {
   if (globalThis.__jbAgent) return globalThis.__jbAgent;
   const refs = new Map();       // n → element
   const nums = new WeakMap();   // element → n
@@ -25,18 +25,14 @@ function pageLib() {
   };
   const clean = (s, max = 120) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
-  // Every element, including inside open shadow roots.
-  function* walk(root) {
-    const tw = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    for (let node = tw.nextNode(); node; node = tw.nextNode()) {
-      yield node;
-      if (node.shadowRoot) yield* walk(node.shadowRoot);
-    }
-  }
+  // Every element, including inside open shadow roots (walkDeep, from shadow-walk.js).
+  const walk = (root) => walkDeep(root);
 
   const ROLES = /^(button|link|checkbox|radio|switch|combobox|listbox|option|menuitem|menuitemcheckbox|menuitemradio|tab|textbox|searchbox|spinbutton|slider|treeitem)$/;
   function interactive(el) {
     const tag = el.tagName;
+    // spl-button and the like: the inner native button is the one to click; a host without one is the button.
+    if (customButton(el)) return !innerNative(el);
     if (tag === 'A') return el.hasAttribute('href') || el.hasAttribute('onclick') || el.getAttribute('role') === 'button';
     if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY') return true;
     if (tag === 'INPUT') return el.type !== 'hidden';
@@ -44,6 +40,7 @@ function pageLib() {
     const role = el.getAttribute('role');
     if (role && ROLES.test(role)) return true;
     if (el.hasAttribute('onclick')) return true;
+    if (el.hasAttribute('aria-label') && el.tagName.indexOf('-') > 0 && getComputedStyle(el).cursor === 'pointer') return true;
     const ti = el.getAttribute('tabindex');
     return ti !== null && Number(ti) >= 0 && clean(el.innerText, 2) !== '';
   }
@@ -52,6 +49,7 @@ function pageLib() {
     const role = el.getAttribute('role');
     if (role && ROLES.test(role)) return role;
     const tag = el.tagName;
+    if (customButton(el)) return 'button';
     if (tag === 'A') return 'link';
     if (tag === 'BUTTON' || tag === 'SUMMARY') return 'button';
     if (tag === 'SELECT') return 'select';
@@ -77,6 +75,11 @@ function pageLib() {
     const lb = el.getAttribute('aria-labelledby');
     if (lb && clean(byIds(el, lb))) return clean(byIds(el, lb));
     if (el.labels && el.labels.length) { const t = clean([...el.labels].map(l => l.innerText || l.textContent).join(' ')); if (t) return t; }
+    const host = el.getRootNode().host;   // a button inside a web component: the text is often slotted in from the host
+    if (host && (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') && !clean(el.innerText || el.textContent)) {
+      const t = clean(host.getAttribute('aria-label') || host.innerText || host.textContent);
+      if (t) return t;
+    }
     const k = kind(el);
     if (!/^(textbox|select|combobox|searchbox|spinbutton|slider|file)$/.test(k)) { const t = clean(el.innerText || el.textContent); if (t) return t; }
     if (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type) && el.value) return clean(el.value);
@@ -169,8 +172,10 @@ function pageLib() {
       const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 2);
       const y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 2);
       const root = tg.getRootNode();
-      const hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
-      const reaches = hit && (hit === tg || tg.contains(hit) || hit.contains(tg) || (el.labels && [...el.labels].some(l => l === hit || l.contains(hit))));
+      let hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
+      while (hit && hit.shadowRoot && hit.shadowRoot.elementFromPoint) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+      const composed = (a, b) => { for (let e = b; e; e = e.parentElement || (e.getRootNode && e.getRootNode().host)) if (e === a) return true; return false; };
+      const reaches = hit && (hit === tg || composed(tg, hit) || composed(hit, tg) || (el.labels && [...el.labels].some(l => l === hit || l.contains(hit))));
       return reaches ? { x, y, d } : { covered: hit ? `${kind(hit)} "${label(hit)}"` : 'nothing', d };
     },
     click(n) { get(n).click(); return true; },
@@ -239,7 +244,8 @@ function pageLib() {
   return api;
 }
 
-const SRC = '(' + pageLib.toString() + ')()';
+const { walkDeep, customButton, innerNative } = require('./shadow-walk');
+const SRC = `(${pageLib.toString()})(${walkDeep.toString()}, ${customButton.toString()}, ${innerNative.toString()})`;
 const call = (fn, ...args) => `${SRC}.${fn}(${args.map(a => JSON.stringify(a === undefined ? null : a)).join(', ')})`;
 const elementExpr = (n) => call('fileInput', n);
 

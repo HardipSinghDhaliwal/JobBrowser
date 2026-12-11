@@ -360,12 +360,12 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
         `Applied in total: ${v.applied}. Jobs: ready ${count('ready')}, needs you ${count('needs-you')}, filling ${count('filling')}, queued ${count('queued')}, submitted ${count('submitted')}, skipped ${count('skipped')}.`,
         ...v.jobs.filter(j => !['skipped'].includes(j.status)).slice(-40).map(j => `- [${j.status}] ${j.title} · ${j.company} · ${j.ats}${j.tab ? ' · tab ' + j.tab : ''}${j.note ? ' · ' + j.note : ''}${j.todo && j.todo.length ? ' · answer: ' + j.todo.join('; ') : ''}`)].join('\n');
     },
-    async autofill({ action, tab, resume_path, cover_letter }) {
+    async autofill({ action, tab, resume_path, cover_letter, auto }) {
       const fmt = (s) => [`Autofill: ${s.status}${s.message ? ' · ' + s.message : ''}`, ...(s.steps || []).slice(-25).map(x => (x.level ? `[${x.level}] ` : '') + x.text)].join('\n');
       if (action === 'start') {
         let resumeFile = null;
         if (resume_path) { resumeFile = ownUpload(resume_path) || homeDocument(resume_path); if (!/\.pdf$/i.test(resumeFile)) throw new Error('resume_path must be a .pdf'); }
-        await front(jobTab(tab)); runner.start(jobTab(tab), { resumeFile, coverLetter: cover_letter !== false }); await sleep(1500);
+        await front(jobTab(tab)); runner.start(jobTab(tab), { resumeFile, coverLetter: cover_letter !== false, auto: auto === true }); await sleep(1500);
       }
       else if (action === 'continue') runner.continueAfterReview();
       else if (action === 'pause') runner.pause();

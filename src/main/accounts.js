@@ -19,6 +19,8 @@
 // cannot place. Every site it signed in to or created an account on is kept
 // in the list the Accounts window shows.
 
+const { detectFrames } = require('./captcha');
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // The activation link of a Workday "Verify your candidate account" email, only when it is an
@@ -38,8 +40,6 @@ function activationUrl(link, pageUrl) {
   return u.href;
 }
 const CAPTCHA = /hcaptcha|recaptcha|challenges\.cloudflare|turnstile|arkoselabs|funcaptcha/i;
-// A CAPTCHA the person has to click (not the invisible kind many pages carry).
-const CAPTCHA_BOX = /recaptcha\/(enterprise|api2)\/(anchor|bframe)|hcaptcha\.com.*frame=(checkbox|challenge)|challenges\.cloudflare\.com/i;
 // The button that reveals the email and password fields on a social-first sign-in page (Workday).
 const EMAIL_BTN = /sign in with e-?mail|continue with e-?mail|use (an? )?e-?mail|e-?mail instead/i;
 const SOCIAL_NAME = /google|linkedin|apple|facebook|microsoft|indeed|github|twitter|yahoo/i;
@@ -128,15 +128,6 @@ function authLib() {
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
     click(n) { const e = els.get(n); if (e) e.click(); return !!e; },
-    // A CAPTCHA the person must click: its frame is on the page and big enough to see
-    // (the invisible kind keeps a frame too, hidden or tiny).
-    captchaBox(re) {
-      return deep(document, 'iframe').some(f => {
-        if (!new RegExp(re, 'i').test(f.src || '')) return false;
-        const r = f.getBoundingClientRect();
-        return r.width >= 60 && r.height >= 40 && vis(f) && getComputedStyle(f).opacity !== '0';
-      });
-    },
     el(n) { return els.get(n) || null; }
   };
   globalThis.__jbAuth = api;
@@ -175,13 +166,8 @@ function makeAccounts({ data, store, gmail }) {
     return best;
   }
 
-  async function captchaShown(fm) {
-    for (const f of await fm.frames()) {
-      if (!/^https?:/.test(f.url) || CAPTCHA.test(f.url)) continue;
-      try { if (await fm.evaluate(f.frameId, lib('captchaBox', CAPTCHA_BOX.source))) return true; } catch (_) {}
-    }
-    return false;
-  }
+  // One detector for every CAPTCHA check (captcha.js); an already-passed Turnstile does not count.
+  const captchaShown = async (fm) => (await detectFrames(fm)).blocking;
 
   async function fill(fm, frame, n, value) {
     if (!(await fm.evaluate(frame, lib('focus', n)))) return false;

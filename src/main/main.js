@@ -26,6 +26,7 @@ const { makeRunner } = require('./runner');
 const { makeBrowser } = require('./browser');
 const { makeAgent } = require('./agent');
 const { makeAccounts } = require('./accounts');
+const { makeDetector } = require('./captcha');
 const { makeAutopilot } = require('./autopilot');
 const { makeGmailCode } = require('./gmailcode');
 const { makeClaudeCode } = require('./claudecode');
@@ -118,7 +119,7 @@ app.whenReady().then(async () => {
   worker = startWorker({ api, bus, store, extRoot: EXT, redirectBase: oauth.REDIRECT, offline: !!SMOKE || process.env.JOBBROWSER_OFFLINE === '1' });
   const gmailCode = makeGmailCode({ store, data: browserData, oauth });
   const accounts = makeAccounts({ data: browserData, store, gmail: gmailCode });
-  runner = makeRunner({ tabs, store, worker, accounts, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
+  runner = makeRunner({ tabs, store, worker, accounts, captcha: makeDetector({ tabs }), coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:apply-state', state); } });
   // Claude Code's control of the job tabs (agent.js): off unless turned on.
   agent = makeAgent({ tabs, runner, worker, store, data: browserData, userData: app.getPath('userData'),

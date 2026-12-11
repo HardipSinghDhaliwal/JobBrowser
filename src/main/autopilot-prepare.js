@@ -11,7 +11,7 @@ const { screenPrefs } = require('./autopilot-settings');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-function makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied, limits, update, log, fail, logApplied, reviewAndMark, ctl, tailor }) {
+function makePrepare({ tabs, call, agent, fix, runner, sites, helper, detector, holds, store, settings, ruleset, history, applied, limits, update, log, fail, logApplied, reviewAndMark, ctl, tailor }) {
   // Waits for the filler to stop, copying its steps into the job's log and honouring Pause / Stop now.
   async function waitRunner(ms = 240000, id = null) {
     let t0 = Date.now(), seen = 0, stoppedAt = 0;
@@ -30,6 +30,15 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
     runner.stop();
     pump();
     return runner.state();
+  }
+
+  // The filler stopped at a CAPTCHA (a sign-in page's, or one before Next; not the one next to the final Submit): this job waits
+  // for the person (its tab and filled form stay) and the queue moves on; `resume` runs once it is solved.
+  async function captchaHold(job, tab, rs, resume) {
+    if (rs.status !== 'review' || !/captcha/i.test(rs.message || '') || /final|submit/i.test(rs.message || '')) return false;
+    const c = await detector.detect(tab).catch(() => null);
+    await holds.hold({ ...job, tab }, c && c.kind, resume);
+    return true;
   }
 
   // Indeed / LinkedIn: their own page-by-page flow (indeed.js, linkedin.js) in a tab of its own.
@@ -101,21 +110,33 @@ function makePrepare({ call, agent, fix, runner, sites, helper, store, settings,
       await agent.call('close_tab', { tab }).catch(() => {});
       return;
     }
+    return fillTab(job, tab, false);
+  }
+
+  // Fill an opened tab, then fix-up, helper and the Review gate. `again`: a CAPTCHA stopped it earlier and the person has dealt
+  // with it, so the filler starts over on the same tab (fields already filled are left alone). It never submits (submitJob does).
+  async function fillTab(job, tab, again) {
+    if (again) {
+      if (!tabs.get(tab)) { update(job.id, { status: 'needs-you', note: 'Its tab was closed: run it again.' }); return; }
+      update(job.id, { status: 'filling', note: '', why: '' });
+      log(job.id, 'Continuing after the CAPTCHA');
+    }
     // The filler writes essays from savedTailorDesc: point it at this job, put the old one back after.
     const prev = store.local.get(['savedTailorDesc', 'savedTailorDescKey']);
     const before = prev.savedTailorDesc;
     store.local.set({ savedTailorDesc: `${job.title} at ${job.company}\n\n${job.description || ''}`.slice(0, 8000), savedTailorDescKey: pageKey(tab.view.webContents.getURL()) });
     try {
       // A resume ordered for this job from the person's own resume (tailor-resume.js); none → the saved resume is used.
-      let resumePath = null;
-      if (settings().tailorResume && tailor) {
+      let resumePath = again ? job.resumeFile || null : null;
+      if (!again && settings().tailorResume && tailor) {
         try { resumePath = await tailor.forJob(job, { ai: settings().tailorWithAI, log: (m) => log(job.id, m) }); } catch (e) { log(job.id, 'Resume tailoring skipped: ' + String(e.message || e).slice(0, 120), 'warn'); }
         if (resumePath) update(job.id, { resumeFile: resumePath });
       }
-      const startArgs = { action: 'start', tab, ...(resumePath ? { resume_path: resumePath } : {}), cover_letter: settings().coverLetterFile !== false };
+      const startArgs = { action: 'start', tab, auto: true, ...(resumePath ? { resume_path: resumePath } : {}), cover_letter: settings().coverLetterFile !== false };
       log(job.id, 'Starting the filler');
       await agent.call('autofill', startArgs);
       const rs = await waitRunner(240000, job.id);
+      if (await captchaHold(job, tab, rs, () => fillTab(job, tab, true))) return;
       if (ctl().stopNow) {   // Stop now: hand it over as it is, before the fix-up pass
         update(job.id, { status: 'needs-you', runnerMsg: 'Stopped by you', note: 'Stopped by you while filling. Open the tab to finish it; nothing was submitted.' });
         return;

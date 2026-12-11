@@ -117,3 +117,15 @@ test('assistant: voice needs a Groq or OpenAI key, otherwise shows the dictation
   assert.deepStrictEqual(await g.transcribe(Buffer.from('abc'), 'audio/webm;codecs=opus'), { text: 'hello there' });
   assert.strictEqual(url, 'https://api.groq.com/openai/v1/audio/transcriptions');
 });
+
+test('context: LaTeX stripped, empties omitted, resume capped, date included, secrets left out', () => {
+  const { buildContext, resumeText, MAX_RESUME } = require('../src/main/assistant-context');
+  const tex = '\\begin{document}\\section{Experience}\\resumeSubheading{Cisco}{Nov 2026 -- Present}{IT Engineer}{San Jose, CA}\\end{document}';
+  const c = buildContext({ profile: { firstName: 'Sam', city: '', phone: null, ssn: '123', baseResumeTex: tex, groqKey: 'abcdefghijk' }, autopilot: { minHourly: 30, salary: '' }, resume: tex, now: new Date('2026-12-10T12:00:00Z') });
+  assert.ok(c.includes('<today>2026-12-10</today>'));
+  assert.ok(/Cisco \| Nov 2026 – Present/.test(c) && !c.includes('\\resumeSubheading'));
+  assert.ok(c.includes('"firstName":"Sam"') && !c.includes('city') && !c.includes('phone') && !c.includes('123') && !c.includes('abcdefghijk') && !c.includes('begin{document}'));
+  assert.ok(c.includes('"minHourly":30') && !c.includes('salary'));
+  assert.ok(resumeText('x'.repeat(MAX_RESUME * 2)).length < MAX_RESUME + 20);
+  assert.strictEqual(resumeText(''), '');
+});

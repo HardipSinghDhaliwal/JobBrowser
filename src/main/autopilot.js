@@ -33,6 +33,8 @@ const { DEFAULTS, pick: pickKnown, list, appliedPaths, screenPrefs, submitModeOf
 const diag = require('./diag');
 const report_ = require('./report');
 const { makePageHelper } = require('./pagehelper');
+const { makeDetector } = require('./captcha');
+const { makeHold } = require('./autopilot-captcha');
 
 const { makeLog, makeDiagnose, RUN } = require('./autopilot-log');
 const { makeSubmit } = require('./autopilot-submit');
@@ -74,9 +76,12 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     return j;
   };
   const view = () => ({ ...st, paused, settings: settings(), skips, applied: history().length, profile: answers.values(store.local.get(null), settings()),
+    captcha: holds.list(),
     jobs: jobs().map(({ description, ...j }) => ({ ...j, logCount: logs.count(j.id), hasShot: !!(logs.extra(j.id) || {}).shot })) });
   const push = () => report(view());
   const set = (status, message, progress = '') => { st = { status, message, progress }; push(); };
+  const detector = makeDetector({ tabs });
+  const holds = makeHold({ tabs, detector, update: (...a) => update(...a), log, push });   // a job waiting on a CAPTCHA does not stop the queue
 
   function logApplied(j) {
     const rows = history();
@@ -114,8 +119,8 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
   const { diagnose } = makeDiagnose({ tabs, fix, logs, log, jobs, update: (...a) => update(...a), persistLogs });
 
   const gateCtl = () => ({ paused, stopNow });
-  const { reviewAndMark, submitJob } = makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, fail, settings, ruleset, store, logApplied });
-  const { prepare } = makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied: () => appliedExtra, limits, update, log, fail, logApplied, reviewAndMark, ctl: gateCtl,
+  const { reviewAndMark, submitJob } = makeSubmit({ tabs, call, agent, fix, gmail, sites, detector, holds, jobs, update, log, fail, settings, ruleset, store, logApplied });
+  const { prepare } = makePrepare({ tabs, call, agent, fix, runner, sites, helper, detector, holds, store, settings, ruleset, history, applied: () => appliedExtra, limits, update, log, fail, logApplied, reviewAndMark, ctl: gateCtl,
     tailor: runner.worker ? makeTailor({ worker: runner.worker, store, userData }) : null });
 
   // Pause holds Autopilot between steps (and the filler, via its own pause); Stop now ends the current job.
@@ -127,7 +132,7 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     blocker = powerSaveBlocker.start('prevent-display-sleep');
     try { if (tabs.win && !tabs.win.isDestroyed()) { tabs.win.show(); tabs.win.focus(); } await fn(); }
     catch (e) { fail(RUN, e); set('error', String(e.message || e).slice(0, 300)); }
-    finally { paused = false; if (blocker != null) powerSaveBlocker.stop(blocker); blocker = null; running = false; }
+    finally { holds.cancelAll(); paused = false; if (blocker != null) powerSaveBlocker.stop(blocker); blocker = null; running = false; }
   }
 
   async function submitReady() {
@@ -138,7 +143,19 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
       if (stopping) break;
       set('submitting', `Submitting ${++i} of ${ready.length}: ${j.title} at ${j.company}`);
       try { await submitJob(j.id, settings().submitMode === 'review'); } catch (e) { fail(j.id, e); update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
+      await holds.drain();
       await sleep(4000);
+    }
+  }
+
+  // Jobs waiting on a CAPTCHA: keep the run alive (and resume each as it is solved) until none is left, Stop, or the 10 min run out.
+  async function settleHolds() {
+    while (holds.pending() && !stopping) {
+      await gate();
+      const c = holds.list()[0];
+      set('waiting', c ? `Waiting for you: CAPTCHA on ${c.company || 'a job'} — ${c.title} (tab ${c.tab}). Autopilot continues by itself.` : 'Continuing…');
+      await holds.drain();
+      await sleep(1000);
     }
   }
 
@@ -199,17 +216,20 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
           if (limits[j.ats]) { update(j.id, { status: 'skipped', note: `${j.ats} daily limit reached; it will be tried next run.` }); continue; }
           set('filling', `Filling ${++i} of ${fresh.length}: ${j.title}${j.company ? ' at ' + j.company : ''}`);
           try { await prepare(j); } catch (e) { fail(j.id, e); update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
+          await holds.drain();
         }
         if (s.submitMode !== 'stop' && !stopping) await submitReady();
+        await settleHolds();
+        if (s.submitMode !== 'stop' && !stopping && jobs().some(x => x.status === 'ready')) { await submitReady(); await settleHolds(); }
         const all = jobs();
         set(stopping ? 'stopped' : 'done', `Found ${found.jobs.length} new (of ${found.seen} open postings). Ready ${all.filter(j => j.status === 'ready').length} · Needs you ${all.filter(j => j.status === 'needs-you').length} · Submitted ${all.filter(j => j.status === 'submitted').length}.${skips.length ? ` Skipped by filters: ${skips.length}${found.skipList && found.skipList.length >= 60 ? '+' : ''}.` : ''}`);
       });
     },
-    submitReady() { return guard(async () => { await submitReady(); set('done', 'Submitted the ready applications.'); }); },
-    submitOne(id) { return guard(async () => { await submitJob(id); set('done', ''); }); },
+    submitReady() { return guard(async () => { await submitReady(); await settleHolds(); set('done', 'Submitted the ready applications.'); }); },
+    submitOne(id) { return guard(async () => { await submitJob(id); await settleHolds(); set('done', ''); }); },
     skip(id) { const j = update(id, { status: 'skipped', note: 'Skipped by you.' }); if (j && j.tab && tabs.get(j.tab)) tabs.close(j.tab); return view(); },
     markDone(id) { const j = jobs().find(x => x.id === id); if (j) { update(id, { status: 'submitted', at: new Date().toISOString() }); logApplied(j); } return view(); },
-    open(id) { const j = jobs().find(x => x.id === id); if (j && j.tab && tabs.get(j.tab)) tabs.activate(j.tab); else if (j) tabs.create(j.applyUrl); return view(); },
+    open(id) { const j = jobs().find(x => x.id === id); if (j && j.tab && tabs.get(j.tab)) { if (tabs.win && !tabs.win.isDestroyed()) { tabs.win.show(); tabs.win.focus(); } tabs.activate(j.tab); } else if (j) tabs.create(j.applyUrl); return view(); },
     stop() { stopping = true; paused = false; set('stopped', 'Stopping after this application…'); return view(); },
     // Interrupts the application being filled and hands it over as Needs you. A Submit in flight is never cut off.
     stopNow() { stopping = true; stopNow = true; paused = false; runner.stop(); log(RUN, 'Stop now pressed'); set('stopped', 'Stopping now…'); return view(); },

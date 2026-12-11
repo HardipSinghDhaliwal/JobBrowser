@@ -46,7 +46,7 @@ const { pageKey, pickJobDescription } = require('./jobdesc');
 const resumeFacts = require('./resume-facts');
 const { makeCoverLetter } = require('./coverletter');
 
-function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts }) {
+function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts, captcha }) {
   const { JafFill } = require(path.join(coreRoot, 'fill.js'));
   let st = { status: 'idle', steps: [], message: '' };
   let ctl = 'run', busy = false, run = null;
@@ -60,6 +60,19 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
   const say = () => report({ ...st, steps: st.steps.slice(-300) });
   const step = (text, level = '') => { st.steps.push({ text, level }); say(); };
   const set = (status, message) => { st.status = status; st.message = message || ''; say(); };
+  // Handed over at a CAPTCHA: say so, then poll the tab (captcha.js) and carry on by itself once it is solved or gone.
+  // Autopilot (run.auto) does its own waiting per job, so the filler stays quiet there.
+  function captchaStop(tab, message) {
+    set('review', message);
+    if (!captcha || !run || run.auto) return;
+    const mine = run;
+    const sees = async () => (await makeHost(tab).scan()).signals.captcha;
+    captcha.watchTab(tab.id, { extra: sees, cancelled: () => run !== mine || ctl === 'stop' || st.status !== 'review' }).then((r) => {
+      if (r === 'solved' && run === mine && st.status === 'review' && !busy) { step('CAPTCHA done: continuing', 'good'); run.signIns = 0; api.continueAfterReview(); }
+      else if (r === 'timeout' && run === mine && st.status === 'review') step('Still waiting for the CAPTCHA; press Continue when you have solved it.', 'warn');
+    }).catch(() => {});
+  }
+  const WAIT_MSG = 'Solve the CAPTCHA in this tab — I\'ll continue automatically.';
   async function waitTurn() { while (ctl === 'pause') await sleep(200); return ctl !== 'stop'; }
 
   async function settle(fm) {
@@ -180,7 +193,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     let scan = await host.scan();
     if (scan.signals.captcha) {
       const lastPage = !scan.buttons.some(b => b.kind === 'next') && scan.buttons.some(b => b.kind === 'submit');
-      if (!lastPage) return set('review', 'CAPTCHA: solve it yourself, then press Continue.');
+      if (!lastPage) return captchaStop(tab, WAIT_MSG), false;
       // On the last page the CAPTCHA sits next to Submit: fill the page first.
       run.captchaOnLast = true;
     }
@@ -200,7 +213,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
         await upload(tab, formFields);
       }
       const r = await accounts.handle(tab, (text) => step(text));
-      if (!r.ok) return set('review', r.message);
+      if (!r.ok) return /captcha/i.test(r.message) ? (captchaStop(tab, `${r.message.replace(/\s*(Solve it|Finish it)[^.]*(\.|$).*$/i, '').trim()} ${WAIT_MSG}`), false) : set('review', r.message);
       step(r.created ? 'Account created and signed in' : 'Signed in', 'good');
       if (!(await settle(tab.frames))) return set('review', 'The page after sign-in did not finish loading. Check it, then press Continue.');
       return onePage(tab);
@@ -316,7 +329,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     }
   }
 
-  return {
+  const api = {
     watch() {},
     worker,   // the extension worker (Autopilot's resume tailoring and cover letters compile through it)
     state: () => st,
@@ -326,7 +339,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
       if (!/^https?:/.test(url)) throw new Error('Open the application form in a tab first.');
       ctl = 'run';
       st = { status: 'running', steps: [], message: '' };
-      run = { tab, page: 1, left: [], undo: [], uploads: [], startUrl: url, startKey: pageKey(url), resumeFile: opts.resumeFile || null, coverLetter: opts.coverLetter !== false, title: tab.view.webContents.getTitle(), final: false };
+      run = { tab, auto: !!opts.auto, page: 1, left: [], undo: [], uploads: [], startUrl: url, startKey: pageKey(url), resumeFile: opts.resumeFile || null, coverLetter: opts.coverLetter !== false, title: tab.view.webContents.getTitle(), final: false };
       step('Apply started. It stops before submitting, and before anything only you should answer.');
       loop();
       return st;
@@ -354,6 +367,7 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
       loop();
     }
   };
+  return api;
 }
 
 module.exports = { makeRunner, parseAnswerBank };

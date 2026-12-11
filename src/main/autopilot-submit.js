@@ -7,7 +7,7 @@
 const { runReview } = require('./review');
 const { ANY_LINK_QUERY } = require('./gmailcode');
 
-function makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, fail, settings, ruleset, store, logApplied }) {
+function makeSubmit({ tabs, call, agent, fix, gmail, sites, detector, holds, jobs, update, log, fail, settings, ruleset, store, logApplied }) {
   // The Review gate (review.js): check the filled form against the profile, type the safe fixes, keep the result on the job.
   async function reviewJob(id, tab) {
     try {
@@ -28,6 +28,16 @@ function makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, f
     return r;
   }
 
+  // A CAPTCHA stopped Submit: the job waits for the person (tab and form stay) while the queue moves on, then Submit is pressed
+  // again by this same step (the mode already allowed this Submit, so nothing new is submitted).
+  async function captchaHold(job, gated, why) {
+    const c = await detector.detect(job.tab).catch(() => null);
+    if (!c && why !== 'captcha') return false;
+    if (c && !c.blocking && why !== 'captcha') return false;
+    await holds.hold(job, c && c.kind, () => submitJob(job.id, gated));
+    return true;
+  }
+
   async function submitJob(id, gated = false) {
     const job = jobs().find(j => j.id === id);
     if (!job || !job.tab || !tabs.get(job.tab)) { update(id, { status: 'needs-you', note: 'Its tab was closed: run it again.' }); return; }
@@ -43,6 +53,7 @@ function makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, f
     if (sites[job.ats]) {
       const r = await sites[job.ats].submit(job.tab);
       if (r.result === 'submitted') { update(id, { status: 'submitted', note: '', at: new Date().toISOString() }); logApplied(job); await call('close_tab', { tab: job.tab }).catch(() => {}); }
+      else if (r.result === 'captcha' && await captchaHold(job, gated, 'captcha')) return;
       else update(id, { status: 'needs-you', note: r.detail || { captcha: 'A CAPTCHA is showing: tick it in the tab, then press Submit.', none: 'No Submit button found.' }[r.result] || 'The site did not confirm it. Check the tab.' });
       return;
     }
@@ -77,6 +88,7 @@ function makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, f
       await agent.call('close_tab', { tab: job.tab }).catch(() => {});
       return;
     }
+    if ((r.result === 'captcha' || r.result === 'unclear') && await captchaHold(job, gated, r.result)) return;
     const why = { captcha: `A CAPTCHA is showing in tab ${job.tab} (${job.title}${job.company ? ' at ' + job.company : ''}): tick it there yourself, then press Submit.`, missing: 'Still missing: ' + [].concat(r.detail || []).join('; '),
       none: 'No Submit button found.', unclear: 'Submitted? The page did not confirm it. Check the tab.' }[r.result] || r.result;
     update(id, { status: 'needs-you', note: why });

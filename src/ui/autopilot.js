@@ -4,7 +4,7 @@
 const A = window.jbAutopilot;
 const $ = (id) => document.getElementById(id);
 const LABEL = { queued: 'Queued', filling: 'Filling…', ready: 'Ready', 'needs-you': 'Needs you', submitting: 'Submitting…', submitted: 'Submitted', skipped: 'Skipped' };
-let filter = 'active', last = null, formFilled = false;
+let filter = 'active', last = null, formFilled = false, captchaIds = new Set();
 const openLogs = new Set(), logCache = {}, shotCache = {};   // job id → expanded log / fetched lines / screenshot
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids) if (k != null) e.append(k); return e; };
@@ -12,6 +12,7 @@ const btn = (text, fn, cls = '') => { const b = el('button', { type: 'button', t
 
 function render(v) {
   last = v;
+  captchaIds = new Set((v.captcha || []).map(c => c.id));
   if (window.askBusy()) return;   // the person is typing a question: repaint when they stop (ask-idle)
   const busy = !['idle', 'done', 'stopped', 'error'].includes(v.status);
   $('message').textContent = v.message || (v.status === 'idle' ? 'Ready.' : v.status);
@@ -49,6 +50,7 @@ function row(j, busy) {
     el('span', { className: 'badge ' + j.status, textContent: LABEL[j.status] || j.status }));
   const actions = el('div', { className: 'actions' });
   if (['ready', 'needs-you'].includes(j.status)) actions.append(btn('Open', () => A.open(j.id).then(render)), btn('Submit', () => A.submitOne(j.id), 'primary'));
+  if (j.status === 'needs-you' && captchaIds.has(j.id)) actions.prepend(btn('Go to tab: solve CAPTCHA', () => A.open(j.id).then(render), 'primary always'));
   if (j.status === 'needs-you') actions.append(btn('I submitted it', () => A.markDone(j.id).then(render)));
   if (!['submitted', 'skipped', 'filling', 'submitting'].includes(j.status)) actions.append(btn('Skip', () => A.skip(j.id).then(render), 'quiet'));
   actions.append(btn('Report a problem', () => openReport(j.id), 'quiet always'));

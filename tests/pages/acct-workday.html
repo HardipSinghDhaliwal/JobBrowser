@@ -1,0 +1,61 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Workday-like - Sign In</title></head><body>
+<!-- A Workday-style sign-in: social buttons first, "Sign in with email" reveals the form, whose inputs
+     ignore a plain .value assignment (React's value tracker), plus a honeypot. localStorage: wduser
+     (the account), wdsignins, wdcreates, wdsocial (social buttons pressed). -->
+<div id="landing">
+  <h2>Sign In</h2>
+  <p id="notice"></p>
+  <button type="button" class="social" id="ap">Sign in with Apple</button>
+  <button type="button" class="social" id="gg">Sign in with Google</button>
+  <button type="button" class="social" id="li">Sign in with LinkedIn</button>
+  <p>OR</p>
+  <button type="button" id="viaemail">Sign in with email</button>
+</div>
+<div id="signin" hidden>
+  <h2>Sign In</h2>
+  <div><label for="sie">Email Address*</label><input id="sie" type="text"></div>
+  <div><label for="sipw">Password*</label><input id="sipw" type="password"></div>
+  <div><label for="hp">Enter website. This input is for robots only. Do not enter if you're human.</label><input id="hp"></div>
+  <p id="err" role="alert"></p>
+  <button type="button" id="signbtn">Sign In</button>
+  <p>Don't have an account? <a href="#" id="tocreate">Create Account</a></p>
+</div>
+<div id="create" hidden>
+  <h2>Create Account</h2>
+  <div><label for="cre">Email Address*</label><input id="cre" type="text"></div>
+  <div><label for="crpw">Password*</label><input id="crpw" type="password"></div>
+  <div><label for="crpw2">Verify New Password*</label><input id="crpw2" type="password"></div>
+  <label><input id="crtos" type="checkbox"> I agree to the Terms and Conditions</label>
+  <p id="crerr" role="alert"></p>
+  <button type="button" id="crbtn">Create Account</button>
+</div>
+<script>
+const $ = (id) => document.getElementById(id), st = {};
+const count = (k) => localStorage.setItem(k, String(Number(localStorage.getItem(k) || 0) + 1));
+// React's value tracker: an input event only counts when the value differs from the tracked one, and
+// an assignment through the element's own value property updates the tracker.
+function reactive(el) {
+  const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  let tracked = '';
+  Object.defineProperty(el, 'value', { configurable: true, get() { return proto.get.call(el); }, set(v) { tracked = String(v); proto.set.call(el, v); } });
+  el.addEventListener('input', () => { const cur = proto.get.call(el); if (cur === tracked) return; tracked = cur; st[el.id] = cur; document.body.dataset[el.id] = cur; });
+}
+['sie', 'sipw', 'cre', 'crpw', 'crpw2'].forEach(id => reactive($(id)));
+document.querySelectorAll('.social').forEach(b => b.addEventListener('click', () => count('wdsocial')));
+$('viaemail').addEventListener('click', () => { $('landing').hidden = true; $('signin').hidden = false; });
+$('tocreate').addEventListener('click', (e) => { e.preventDefault(); $('signin').hidden = true; $('create').hidden = false; });
+$('signbtn').addEventListener('click', () => {
+  if (!st.sie || !st.sipw || $('hp').value) return;   // empty state: nothing happens, no message
+  const u = JSON.parse(localStorage.getItem('wduser') || 'null');
+  if (!u || u.email !== st.sie || u.pw !== st.sipw) { $('err').textContent = 'You may have entered the wrong email address or password or your account might be locked'; return; }
+  count('wdsignins');
+  location.href = 'mp-step1.html';
+});
+$('crbtn').addEventListener('click', () => {
+  if (!st.cre || !st.crpw || st.crpw !== st.crpw2 || !$('crtos').checked) { $('crerr').textContent = 'Please complete the form.'; return; }
+  count('wdcreates');
+  // Back to the sign-in landing, and the account waits for its emailed link.
+  $('create').hidden = true; $('landing').hidden = false;
+  $('notice').textContent = 'Check your email to verify your candidate account.';
+});
+</script></body></html>

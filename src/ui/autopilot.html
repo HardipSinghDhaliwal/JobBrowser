@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Autopilot</title>
 <link rel="stylesheet" href="autopilot.css">
+<link rel="stylesheet" href="ask.css">
 </head>
 <body>
   <header>
@@ -11,15 +12,23 @@
       <h1>Autopilot</h1>
       <p class="note">Finds IT jobs on the sites you pick below, fills every application with your profile, and submits the ones with nothing left to answer.</p>
     </div>
-    <div class="applied"><b id="applied">0</b><span>applied</span></div>
+    <div class="side">
+      <div class="applied"><b id="applied">0</b><span>applied</span></div>
+      <div class="talk"><button type="button" id="talk">Talk to Autopilot</button> <a href="#" id="setupLink">Setup</a></div>
+    </div>
   </header>
 
   <section class="go">
     <button id="go" class="primary">Find &amp; Apply</button>
     <button id="submitReady">Submit ready (<span id="readyCount">0</span>)</button>
-    <button id="stop" class="quiet" hidden>Stop</button>
+    <button id="pause" class="quiet" hidden>Pause</button>
+    <button id="stop" class="quiet" hidden title="Finish the application in progress, then stop">Stop</button>
+    <button id="stopNow" class="quiet" hidden title="Interrupt the application in progress and hand it to you">Stop now</button>
+    <button id="reportAll" class="quiet">Report a problem</button>
     <div class="status"><div id="message" aria-live="polite">Ready.</div><div id="progress" class="note"></div></div>
   </section>
+
+  <details class="askGlobal"><summary>Ask about the page in the active tab</summary><div id="askGlobal"></div></details>
 
   <details id="setup">
     <summary>Your answers and filters <span id="setupHint" class="warn"></span></summary>
@@ -46,8 +55,25 @@
         <label>Applications per run<input name="batchSize" type="number" min="1" max="100"></label>
         <label class="row"><input name="remoteOk" type="checkbox"> Include remote (US) jobs</label>
         <label class="row"><input name="naturalBorn" type="checkbox"> U.S. citizen by birth (if asked)</label>
-        <label class="row"><input name="autoSubmit" type="checkbox"> Submit automatically when nothing is left to answer</label>
+        <label class="row" title="When a page leaves questions the filler cannot answer, Claude tries to fix it step by step (12 steps, 3 minutes). It never submits, solves CAPTCHAs or types passwords."><input name="pageHelper" type="checkbox"> Let Claude work pages the filler gets stuck on</label>
+        <label>When an application is filled
+          <select name="submitMode">
+            <option value="stop">Stop before Submit (job is Ready)</option>
+            <option value="review">Submit only if the Review gate passes</option>
+            <option value="auto">Submit automatically</option>
+          </select></label>
       </div>
+      <fieldset class="filters">
+        <legend>Filters (skip a job when its posting says…)</legend>
+        <div class="grid">
+          <label>Asks for more than this many years<input name="maxYearsAsked" type="number" min="0" max="30" step="1"></label>
+          <label>Contract shorter than this many months<input name="minContractMonths" type="number" min="0" max="120" step="1"></label>
+          <label>Languages I speak (comma separated)<input name="languages" placeholder="English, Spanish"></label>
+          <label>Extra spam companies (comma separated)<input name="spam" placeholder="added to the built-in list"></label>
+          <label class="row"><input name="allowPartTime" type="checkbox"> Allow part-time jobs</label>
+        </div>
+        <label>Files of jobs I already applied to (comma separated paths; .md log tables or "company | title" lines)<input name="appliedFiles" placeholder="~/notes/applications.md"></label>
+      </fieldset>
       <label>Cities (comma separated)<textarea name="areas" rows="2"></textarea></label>
       <label>Hiring boards to search (blank = built-in list of ~120 companies) <textarea name="boards" rows="2" placeholder="greenhouse:stripe ashby:openai lever:palantir"></textarea></label>
       <div class="buttons"><span id="saved" aria-live="polite"></span><button type="submit">Save</button></div>
@@ -60,8 +86,18 @@
     <button data-filter="skipped">Skipped</button>
     <button id="clearDone" class="quiet">Clear finished</button>
   </div>
+  <details id="skips" hidden><summary>Skipped by your filters (<span id="skipCount">0</span>)</summary><ul id="skipList"></ul></details>
   <ul id="jobs"></ul>
   <p id="empty" class="note">No jobs yet. Press Find &amp; Apply.</p>
+  <dialog id="reportDlg">
+    <h2>Report a problem</h2>
+    <p class="note">This is exactly what would be sent. Passwords, tokens, emails (masked), phone numbers, street address and SSN or bank-like numbers are removed. Nothing is uploaded: Save writes a .zip to <span id="saveTo"></span>, and Email opens your mail app with a short summary for you to attach it to.</p>
+    <div id="reportBody"></div>
+    <p id="reportMsg" class="note" aria-live="polite"></p>
+    <div class="buttons"><button id="reportClose" class="quiet" type="button">Close</button><button id="reportSave" type="button">Save report</button><button id="reportEmail" class="primary" type="button">Email to developer</button></div>
+  </dialog>
+  <dialog id="shotDlg"><img id="shotBig" alt="Screenshot of the page"></dialog>
+  <script src="ask.js"></script>
   <script src="autopilot.js"></script>
 </body>
 </html>

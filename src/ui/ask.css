@@ -1,0 +1,15 @@
+.ask { margin-top: 8px; }
+.ask textarea { width: 100%; resize: vertical; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--ink); font: inherit; }
+.askLog { max-height: 220px; overflow: auto; }
+.askLog p { margin: 6px 0; line-height: 1.45; }
+.askLog .q { color: var(--muted); }
+.askLog .q::before { content: "You: "; font-weight: 600; }
+.askLog .a { white-space: pre-wrap; }
+.askLog ol { margin: 4px 0 8px 20px; padding: 0; }
+.askBar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.askBar .note { flex: 1; margin: 0; }
+.typing { color: var(--muted); }
+.dots::after { content: "…"; display: inline-block; animation: askDots 1.2s steps(4, end) infinite; overflow: hidden; vertical-align: bottom; width: 0; }
+@keyframes askDots { to { width: 1.2em; } }
+@media (prefers-reduced-motion: reduce) { .dots::after { animation: none; width: 1.2em; } }
+.askGlobal { margin: 0 0 14px; }

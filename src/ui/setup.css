@@ -1,0 +1,25 @@
+:root { --bg: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #cfcfca; --field: #f1f1ee; --accent: #1f6feb; --accent-ink: #ffffff; --good: #1a7f37; --bad: #c62828; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #232322; --ink: #ecece8; --muted: #a3a39d; --line: #42423e; --field: #2c2c2a; --accent: #4c8dff; --accent-ink: #0b0b0a; --good: #57c46f; --bad: #ff7b72; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 20px 24px; background: var(--bg); color: var(--ink); font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 6px; }
+h2 { font-size: 14px; margin: 20px 0 4px; }
+.summary { font-size: 14px; margin: 0 0 8px; }
+.note { color: var(--muted); line-height: 1.4; margin: 4px 0 8px; }
+.err { color: var(--bad); }
+a { color: var(--accent); }
+pre { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 6px 0; white-space: pre-wrap; word-break: break-all; font: 12px ui-monospace, Menlo, monospace; max-height: 160px; overflow: auto; }
+input { flex: 1; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); font: inherit; }
+.row, .buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+button { height: 30px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 7px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+button.ghost { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 400; }
+button:disabled { opacity: .5; cursor: default; }
+#checks { list-style: none; padding: 0; margin: 8px 0 0; }
+#checks li { padding: 4px 0; }
+#checks .ok::before { content: "\2713  "; color: var(--good); font-weight: 700; }
+#checks .no::before { content: "\2717  "; color: var(--bad); font-weight: 700; }
+#checks small { display: block; color: var(--muted); margin-left: 18px; }
+details { margin-top: 20px; color: var(--muted); }

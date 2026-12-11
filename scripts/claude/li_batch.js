@@ -20,9 +20,12 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     try { r = await li.prepare(job, tab, v, rules); } catch (e) { console.log('ERR', job.url, e.message.slice(0, 120)); continue; }
     const name = `${r.title || job.title} · ${r.company || ''}`.slice(0, 90);
     if (r.status === 'skipped') { console.log('SKIP ·', name, '·', r.note); await call('close_tab', { tab }).catch(() => {}); continue; }
+    if (process.env.SKIPCO && new RegExp(process.env.SKIPCO, 'i').test(r.company || '')) { console.log('SKIP (handled before) ·', name); await call('close_tab', { tab }).catch(() => {}); continue; }
     if (finder.SPAM.test(r.company || '')) { console.log('SKIP (aggregator) ·', name); await call('close_tab', { tab }).catch(() => {}); continue; }
     if (r.title && !finder.titleFits(r.title)) { console.log('SKIP (not a fit once opened) ·', name); await call('close_tab', { tab }).catch(() => {}); continue; }
-    if (r.status !== 'ready') { console.log(`NEEDS ME · tab ${tab} · ${name} · ${(r.todo || []).join('; ')} ${r.note || ''}`); continue; }
+    if (r.status !== 'ready') { console.log(`NEEDS ME · tab ${tab} · ${name} · ${(r.todo || []).join('; ')} ${r.note || ''}`); if (process.env.STOP) break; continue; }
+    const essays = (await call('snapshot', { tab, text_limit: 0 })).split('\n').filter(l => /textbox/.test(l) && /value="[^"]{120,}/.test(l));
+    if (essays.length) { console.log(`ESSAY · tab ${tab} · ${name}\n` + essays.map(l => '    ✎ ' + l.slice(0, 230)).join('\n')); if (process.env.STOP) break; continue; }
     const s = await li.submit(tab);
     console.log(`${s.result.toUpperCase()} · ${name}${s.detail ? ' · ' + s.detail : ''}${s.result === 'submitted' ? '' : ' · tab ' + tab}`);
     if (s.result === 'submitted') { n++; await call('close_tab', { tab }).catch(() => {}); }

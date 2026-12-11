@@ -12,7 +12,7 @@
 // engine (vendor/jaf-core) is the same copy the extension ships.
 
 const path = require('path');
-const { app, session, safeStorage, Menu, clipboard, BrowserWindow, ipcMain } = require('electron');
+const { app, session, safeStorage, Menu, clipboard, BrowserWindow, ipcMain, shell } = require('electron');
 const { registerPrivileged, serveOn } = require('./protocol');
 const { openStore } = require('./store');
 const { Bus } = require('./bus');
@@ -29,6 +29,10 @@ const { makeAccounts } = require('./accounts');
 const { makeAutopilot } = require('./autopilot');
 const { makeGmailCode } = require('./gmailcode');
 const { makeClaudeCode } = require('./claudecode');
+const { makeSetup } = require('./setup');
+const { makeAssistant } = require('./assistant');
+const { wireSetupWindows } = require('./setup-windows');
+const { polish } = require('./small-window');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -37,6 +41,8 @@ const PRELOAD_BRIDGE = path.join(ROOT, 'src', 'preload', 'bridge.js');
 const PRELOAD_SHELL = path.join(ROOT, 'src', 'preload', 'shell.js');
 const PRELOAD_ACCOUNTS = path.join(ROOT, 'src', 'preload', 'accounts.js');
 const PRELOAD_AUTOPILOT = path.join(ROOT, 'src', 'preload', 'autopilot.js');
+const PRELOAD_SETUP = path.join(ROOT, 'src', 'preload', 'setup.js');
+const PRELOAD_ASSISTANT = path.join(ROOT, 'src', 'preload', 'assistant.js');
 
 // Smoke test (tests/smoke.test.js): a throwaway profile directory, no network
 // for the worker, scripted checks, then quit. Never in a packaged build.
@@ -49,8 +55,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
 function lockDown(ses) {
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  // The microphone only for the Talk to Autopilot window (voice input), never for a job site.
+  const mic = (wc, permission, mediaTypes) => permission === 'media' && !!wc && wc.getURL().startsWith('jb://app/assistant.html') && (mediaTypes || ['audio']).every(m => m === 'audio');
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => callback(ALLOWED_PERMISSIONS.has(permission) || mic(wc, permission, details && details.mediaTypes)));
+  ses.setPermissionCheckHandler((wc, permission) => ALLOWED_PERMISSIONS.has(permission) || mic(wc, permission));
   ses.setDevicePermissionHandler(() => false);
   ses.on('select-hid-device', (e, _d, cb) => { e.preventDefault(); cb(); });
   ses.on('select-serial-port', (e, _d, cb) => { e.preventDefault(); cb(''); });
@@ -102,10 +110,13 @@ app.whenReady().then(async () => {
     toShell: (ch, payload) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send(ch, payload); } });
   tabs.browser = browser;
   const offscreen = makeOffscreen({ extSession, preloadBridge: PRELOAD_BRIDGE, onExtPage });
-  const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT, claudeCode: makeClaudeCode({ userData: app.getPath('userData') }) });
+  // Claude Code (the person's plan), or the API key saved in Setup when it is missing or signed out.
+  const claudeCode = makeClaudeCode({ userData: app.getPath('userData'), apiKey: () => String(store.local.get('apiKey').apiKey || '') });
+  const { api } = makeApi({ store, tabs, bus, oauth, offscreen, extRoot: EXT, claudeCode });
   store.onChanged.add((changes, areaName) => bus.emit('storage.onChanged', [changes, areaName]));
   worker = startWorker({ api, bus, store, extRoot: EXT, redirectBase: oauth.REDIRECT, offline: !!SMOKE || process.env.JOBBROWSER_OFFLINE === '1' });
-  const accounts = makeAccounts({ data: browserData, store });
+  const gmailCode = makeGmailCode({ store, data: browserData, oauth });
+  const accounts = makeAccounts({ data: browserData, store, gmail: gmailCode });
   runner = makeRunner({ tabs, store, worker, accounts, coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:apply-state', state); } });
   // Claude Code's control of the job tabs (agent.js): off unless turned on.
@@ -149,8 +160,9 @@ app.whenReady().then(async () => {
   let accountsWin = null;
   const openAccounts = () => {
     if (accountsWin && !accountsWin.isDestroyed()) { accountsWin.focus(); return; }
-    accountsWin = new BrowserWindow({ width: 480, height: 560, title: 'Job Site Accounts', parent: tabs.win, autoHideMenuBar: true,
+    accountsWin = new BrowserWindow({ width: 480, height: 560, title: 'Job Site Accounts', autoHideMenuBar: true,
       webPreferences: { session: extSession, preload: PRELOAD_ACCOUNTS, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    polish(accountsWin, () => tabs.win);
     accountsWin.webContents.on('will-navigate', (e) => e.preventDefault());
     accountsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     accountsWin.loadURL('jb://app/accounts.html');
@@ -167,13 +179,21 @@ app.whenReady().then(async () => {
   // started and reported through 'jb:autopilot-state'; the call itself returns at once.
   let autopilotWin = null;
   const autopilot = makeAutopilot({ tabs, store, data: browserData, runner, agent, userData: app.getPath('userData'),
-    gmail: makeGmailCode({ store, data: browserData, oauth }),
+    askClaude: (r) => claudeCode.ask(r),
+    gmail: gmailCode,
     report: (v) => { if (autopilotWin && !autopilotWin.isDestroyed()) autopilotWin.webContents.send('jb:autopilot-state', v); } });
   agent.setAutopilot(autopilot);
+
+  // Setup (install, sign in, API key, Agent mode) and Talk to Autopilot: two small windows.
+  let setupWin = null;
+  const setup = makeSetup({ claudeCode, store, agent, userData: app.getPath('userData'), openExternal: (u) => shell.openExternal(u), report: (v) => setupWin.sendSetup(v) });
+  setupWin = wireSetupWindows({ extSession, main: () => tabs.win, setup, assistant: makeAssistant({ claudeCode, store, data: browserData }),
+    preloads: { setup: PRELOAD_SETUP, assistant: PRELOAD_ASSISTANT } });
   const openAutopilot = () => {
     if (autopilotWin && !autopilotWin.isDestroyed()) { autopilotWin.focus(); return; }
     autopilotWin = new BrowserWindow({ width: 720, height: 820, title: 'Autopilot', autoHideMenuBar: true,
       webPreferences: { session: extSession, preload: PRELOAD_AUTOPILOT, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    polish(autopilotWin, () => tabs.win);
     autopilotWin.webContents.on('will-navigate', (e) => e.preventDefault());
     autopilotWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     autopilotWin.loadURL('jb://app/autopilot.html');
@@ -188,8 +208,20 @@ app.whenReady().then(async () => {
     skip: (id) => (typeof id === 'string' ? autopilot.skip(id) : autopilot.view()),
     markDone: (id) => (typeof id === 'string' ? autopilot.markDone(id) : autopilot.view()),
     open: (id) => (typeof id === 'string' ? autopilot.open(id) : autopilot.view()),
+    openAssistant: () => { setupWin.openAssistant(); return autopilot.view(); },
+    openSetup: () => { setupWin.openSetup(); return autopilot.view(); },
     stop: () => autopilot.stop(),
-    clearDone: () => autopilot.clearDone()
+    clearDone: () => autopilot.clearDone(),
+    stopNow: () => autopilot.stopNow(),
+    pause: () => autopilot.pause(),
+    resume: () => autopilot.resume(),
+    log: (id) => autopilot.log(typeof id === 'string' ? id : null),
+    shot: (id) => (typeof id === 'string' ? autopilot.shot(id) : ''),
+    askPage: (p) => autopilot.askPage(p && typeof p.id === 'string' ? p.id : null, p && typeof p.question === 'string' ? p.question.slice(0, 600) : ''),
+    tryPage: (p) => { if (p && typeof p.id === 'string') autopilot.tryPage(p.id, typeof p.goal === 'string' ? p.goal : '').catch(() => {}); return autopilot.view(); },
+    reportPreview: (id) => autopilot.reportPreview(typeof id === 'string' ? id : null),
+    reportSave: () => autopilot.reportSave(),
+    reportEmail: () => autopilot.reportEmail()
   };
   ipcMain.handle('jb:autopilot', (event, req) => {
     if (!autopilotWin || autopilotWin.isDestroyed() || event.sender !== autopilotWin.webContents
@@ -208,7 +240,7 @@ app.whenReady().then(async () => {
       { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => tabs.newTab() },
       { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => browser.reopenClosed() },
       { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => tabs.focusAddress() },
-      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => { if (tabs.active != null) tabs.close(tabs.active); } },
+      { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: (_i, w) => { if (w && w !== tabs.win && !w.isDestroyed()) w.close(); else if (tabs.active != null) tabs.close(tabs.active); } },
       { type: 'separator' },
       { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => { const w = tabWc(); if (w) w.print(); } },
       ...(process.platform === 'darwin' ? [] : [{ type: 'separator' }, { role: 'quit', label: 'Exit' }])
@@ -259,6 +291,8 @@ app.whenReady().then(async () => {
     { label: 'Claude', submenu: [
       { label: 'Let Claude Code Control Job Tabs', type: 'checkbox', checked: agent.state().on,
         click: async (item) => { if (item.checked) await agent.enable(); else agent.disable(); buildMenu(); } },
+      { label: 'Set Up Claude…', click: () => setupWin.openSetup() },
+      { label: 'Talk to Autopilot…', click: () => setupWin.openAssistant() },
       { label: 'Copy Claude Code Setup Command', click: () => clipboard.writeText(agent.setupCommand()) },
       { type: 'separator' },
       { label: 'New Access Key', click: () => { agent.rotateKey(); clipboard.writeText(agent.setupCommand()); } }
@@ -267,6 +301,10 @@ app.whenReady().then(async () => {
   ]));
   buildMenu();
   if (!SMOKE && (agent.wanted() || process.argv.includes('--agent'))) agent.start().then(buildMenu);
+  // First run: if Claude is not usable yet, offer Setup once.
+  if (!SMOKE && !browserData.local.get('setupSeen').setupSeen) {
+    setup.status().then((v) => { if (!v.ready) { browserData.local.set({ setupSeen: true }); setupWin.openSetup(); } }).catch(() => {});
+  }
   let menuTimer = null;
   browserData.onChanged.add(() => { clearTimeout(menuTimer); menuTimer = setTimeout(buildMenu, 400); });
   if (SMOKE) require('./smoke').run({ tabs, store, api, runner, browser, worker, browserData }).finally(() => app.quit());

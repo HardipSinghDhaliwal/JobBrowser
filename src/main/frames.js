@@ -11,7 +11,7 @@
 //   await fm.frames()                       → [{ frameId, parentFrameId, url }]
 //   await fm.evaluate(frameId, expression, { gesture })  → value (isolated world, awaited)
 //   await fm.setFiles(frameId, expression, [paths])  file input chosen by expression
-//   await fm.click(x, y) / fm.insertText(text) / fm.key(key)   trusted input, top frame
+//   await fm.click(x, y) / fm.insertText(text) / fm.typeChars(text) / fm.key(key)   trusted input, top frame
 //   await fm.clickChecked(frameId, targetExpr, x, y)  a trusted click, checked to have reached
 //                                           the element; its own click() if it did not → 'mouse' | 'script'
 //
@@ -48,6 +48,7 @@ class FrameManager {
   }
 
   onEvent(method, params, sessionId) {
+    if (method === 'Page.fileChooserOpened' && this.onChooser) this.onChooser(params, sessionId);
     if (method === 'Target.attachedToTarget' && params.targetInfo && params.targetInfo.type === 'iframe') {
       const sid = params.sessionId;
       this.sessions.set(sid, { targetId: params.targetInfo.targetId, url: params.targetInfo.url });
@@ -136,8 +137,37 @@ class FrameManager {
     const r = await this.send('Runtime.evaluate', { expression, contextId: ctx, returnByValue: false }, sessionId);
     if (!r.result || r.result.subtype !== 'node') throw new Error('no file input found');
     await this.send('DOM.setFileInputFiles', { files, objectId: r.result.objectId }, sessionId);
+    // Hidden inputs: make sure the page hears about it.
+    await this.send('Runtime.callFunctionOn', { objectId: r.result.objectId, functionDeclaration: "function(){ for (const t of ['input','change']) this.dispatchEvent(new Event(t, { bubbles: true })); }" }, sessionId).catch(() => {});
     await this.send('Runtime.releaseObject', { objectId: r.result.objectId }, sessionId).catch(() => {});
     return true;
+  }
+
+  // A page that builds its own <input type=file> and click()s it would open the
+  // native dialog. With interception on, the chooser is reported instead: run
+  // `trigger` (a trusted click), then give the chooser the files.
+  async attachViaChooser(frameId, trigger, files, ms = 5000) {
+    await this.attach();
+    if (this.onChooser) throw new Error('a file chooser is already being awaited');
+    const own = (this.byId.get(frameId) || {}).sessionId || '';
+    const sids = own ? ['', own] : [''];
+    let timer;
+    const opened = new Promise((resolve) => {
+      this.onChooser = (p, sid) => resolve({ p, sid });
+      timer = setTimeout(() => resolve(null), ms);
+    });
+    try {
+      for (const sid of sids) await this.send('Page.setInterceptFileChooserDialog', { enabled: true }, sid || undefined);
+      await trigger();
+      const hit = await opened;
+      if (!hit || hit.p.backendNodeId == null) return false;
+      await this.send('DOM.setFileInputFiles', { files, backendNodeId: hit.p.backendNodeId }, hit.sid || undefined);
+      return true;
+    } finally {
+      clearTimeout(timer);
+      this.onChooser = null;
+      for (const sid of sids) await this.send('Page.setInterceptFileChooserDialog', { enabled: false }, sid || undefined).catch(() => {});
+    }
   }
 
   // ── trusted input (top-level viewport coordinates) ──
@@ -173,6 +203,17 @@ class FrameManager {
     return 'script';
   }
   async insertText(text) { await this.attach(); await this.send('Input.insertText', { text }); }
+  // One trusted key event per character (keyDown with text, then keyUp), so
+  // keydown/keypress/input all fire as for a person typing.
+  async typeChars(text, gapMs = 60) {
+    await this.attach();
+    for (const ch of text) {
+      const p = { key: ch, text: ch, unmodifiedText: ch };
+      await this.send('Input.dispatchKeyEvent', { ...p, type: 'keyDown' });
+      await this.send('Input.dispatchKeyEvent', { key: ch, type: 'keyUp' });
+      await new Promise(r => setTimeout(r, gapMs));
+    }
+  }
   async key(key) {
     await this.attach();
     const codes = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, Backspace: 8 };

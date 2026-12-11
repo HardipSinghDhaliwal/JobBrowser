@@ -35,4 +35,5 @@ $('f').addEventListener('submit', async (e) => {
   setTimeout(() => { $('status').textContent = ''; }, 2500);
 });
 
+$('close').addEventListener('click', () => window.close());
 A.view().then(render);

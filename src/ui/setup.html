@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Set Up Claude</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+  <h1>Set up Claude</h1>
+  <p id="summary" class="summary" aria-live="polite">Checking…</p>
+
+  <section id="s-install" hidden>
+    <h2>1. Install Claude</h2>
+    <p class="note">JobBrowser can install Claude Code for you. This is the official installer from Anthropic. It will run:</p>
+    <pre id="cmd"></pre>
+    <div class="buttons"><button id="install">Install Claude</button></div>
+    <pre id="log" hidden></pre>
+    <p id="install-err" class="err" hidden></p>
+    <p class="note" id="manual" hidden>Prefer to do it yourself? <a href="#" id="docs">Open the install guide</a>.</p>
+  </section>
+
+  <section id="s-signin" hidden>
+    <h2>2. Sign in</h2>
+    <p class="note">Use your Claude account (Pro or Max). A page opens in your web browser. Come back here when you are done.</p>
+    <div class="buttons"><button id="login">Sign in with Claude</button><button id="login-cancel" class="ghost" hidden>Cancel</button><button id="login-open" class="ghost" hidden>Open the sign-in page again</button></div>
+    <p id="login-msg" class="note" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2>No Claude plan? Use an API key</h2>
+    <p class="note">Paste an Anthropic API key instead. It is stored encrypted on this computer and never shown again.</p>
+    <p id="key-state" class="note"></p>
+    <form id="key-form" class="row">
+      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Anthropic API key">
+      <button type="submit">Save key</button><button type="button" id="key-clear" class="ghost" hidden>Remove</button>
+    </form>
+    <p id="key-msg" class="note" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2>Let Claude work with your job tabs (optional)</h2>
+    <p class="note">This lets Claude Code open pages and fill forms in JobBrowser for you. One click sets it up.</p>
+    <div class="buttons"><button id="agent">Turn on and connect</button></div>
+    <p id="agent-msg" class="note" aria-live="polite"></p>
+  </section>
+
+  <section>
+    <h2>Check everything</h2>
+    <div class="buttons"><button id="health" class="ghost">Run health check</button><button id="talk" class="ghost">Talk to Autopilot</button></div>
+    <ul id="checks"></ul>
+  </section>
+
+  <details><summary>Details</summary><pre id="details"></pre></details>
+  <script src="setup.js"></script>
+</body>
+</html>

@@ -28,32 +28,52 @@ const answers = require('./answers');
 const { makeFixups } = require('./fixups');
 const { makeIndeed } = require('./indeed');
 const { makeLinkedIn } = require('./linkedin');
+const dedupe = require('./dedupe');
+const { DEFAULTS, pick: pickKnown, list, appliedPaths, screenPrefs, submitModeOf } = require('./autopilot-settings');
+const diag = require('./diag');
+const report_ = require('./report');
+const { makePageHelper } = require('./pagehelper');
+
+const { makeLog, makeDiagnose, RUN } = require('./autopilot-log');
+const { makeSubmit } = require('./autopilot-submit');
+const { makePrepare } = require('./autopilot-prepare');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const AREAS = ['San Francisco', 'Bay Area', 'San Jose', 'Oakland', 'Palo Alto', 'Mountain View', 'Sunnyvale', 'Santa Clara', 'Fremont',
-  'San Mateo', 'Redwood City', 'Menlo Park', 'Foster City', 'Emeryville', 'Pleasanton', 'San Ramon', 'Hayward', 'Berkeley', 'Milpitas', 'Newark'];
-const DEFAULTS = { currentCompany: '', currentTitle: '', gpa: '', raceDetail: '', pronouns: '', naturalBorn: true, minHourly: 30,
-  batchSize: 30, areas: AREAS.join(', '), remoteOk: true, autoSubmit: false, boards: '', sources: 'greenhouse,ashby,lever,workable,smartrecruiters' };
 const KEEP = 400;   // history rows kept in full
 
-const pickKnown = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k in DEFAULTS));
+const reportEnv = () => { const { app } = require('electron'); return { version: app.getVersion(), os: `${process.platform} ${require('os').release()} (${process.arch})` }; };
+const downloads = () => require('electron').app.getPath('downloads');
 
-function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, report }) {
+function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, report, askClaude }) {
   const call = (name, args) => agent.call(name, args);
   const fix = makeFixups(call);
   const sites = { indeed: makeIndeed(call, fix), linkedin: makeLinkedIn(call, fix) };   // sources searched and applied in a tab
   let st = { status: 'idle', message: '', progress: '' };
-  let stopping = false, blocker = null, running = false;
+  let stopping = false, blocker = null, running = false, paused = false, stopNow = false, pending = null;
   const limits = {};   // sources that hit a daily limit during this run
+  let appliedExtra = [], skips = [];   // the applied-list files (loaded once per run); jobs the filters skipped this run
 
   const get = (k, d) => { const v = data.local.get(k)[k]; return v == null ? d : v; };
-  const settings = () => ({ ...DEFAULTS, ...get('autopilotSettings', {}) });
+  const settings = () => { const raw = get('autopilotSettings', {}); return { ...DEFAULTS, ...raw, submitMode: submitModeOf(raw) }; };
   const jobs = () => get('autopilotJobs', []);
   const history = () => get('autopilotLog', []);
   const saveJobs = (list) => data.local.set({ autopilotJobs: list.slice(-200) });
-  const update = (id, patch) => { const list = jobs(); const j = list.find(x => x.id === id); if (j) Object.assign(j, patch); saveJobs(list); push(); return j; };
-  const view = () => ({ ...st, settings: settings(), jobs: jobs().map(({ description, ...j }) => j), applied: history().length,
-    profile: answers.values(store.local.get(null), settings()) });
+  const { logs, known, log, fail, errors, persistLogs } = makeLog({ store, data, get });
+
+  // Page helper (pagehelper.js): Claude works pages the filler is stuck on, and answers "Ask about this page".
+  const bannersOf = async (tab) => { const t = tab != null ? tabs.get(tab) : tabs.activeJob(); return t && t.frames ? (await t.frames.evaluate(0, diag.BANNER_SCRIPT)).banners || [] : []; };
+  const helper = makePageHelper({ call, ask: (r) => (askClaude ? askClaude(r) : Promise.reject(new Error('Claude is not set up.'))), settings, known, log, banners: bannersOf,
+    profile: () => answers.values(store.local.get(null), settings()), halt: () => stopNow || stopping });
+
+  const update = (id, patch) => {
+    const list = jobs(); const j = list.find(x => x.id === id);
+    if (j) Object.assign(j, patch);
+    saveJobs(list); push();
+    if (j && patch.status) { log(id, `Status: ${patch.status}${patch.note ? ' · ' + patch.note : ''}`, patch.status === 'needs-you' ? 'warn' : ''); if (patch.status === 'needs-you') diagnose(id).catch(() => {}); }
+    return j;
+  };
+  const view = () => ({ ...st, paused, settings: settings(), skips, applied: history().length, profile: answers.values(store.local.get(null), settings()),
+    jobs: jobs().map(({ description, ...j }) => ({ ...j, logCount: logs.count(j.id), hasShot: !!(logs.extra(j.id) || {}).shot })) });
   const push = () => report(view());
   const set = (status, message, progress = '') => { st = { status, message, progress }; push(); };
 
@@ -90,125 +110,32 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     return { v, rules: { text: answers.textRules(v), wrong: answers.wrongRules(v), choice: answers.choiceRules(v) } };
   }
 
-  async function waitRunner(ms = 240000) {
-    const t0 = Date.now();
-    await sleep(1500);
-    while (Date.now() - t0 < ms) {
-      const s = runner.state();
-      if (!['running', 'paused'].includes(s.status)) return s;
-      await sleep(1500);
-    }
-    runner.stop();
-    return runner.state();
-  }
+  const { diagnose } = makeDiagnose({ tabs, fix, logs, log, jobs, update: (...a) => update(...a), persistLogs });
 
-  // Indeed / LinkedIn: their own page-by-page flow (indeed.js, linkedin.js) in a tab of its own.
-  async function prepareSite(job) {
-    const opened = await call('open_tab', { url: job.url });
-    const tab = Number((/Tab (\d+)/.exec(opened) || [])[1]);
-    if (!tab) throw new Error('could not open the job');
-    update(job.id, { tab });
-    const { v, rules } = ruleset();
-    const r = await sites[job.ats].prepare(job, tab, v, rules);
-    const known = history().some(h => finder.sameJob(h, { ...job, company: r.company || job.company, title: r.title || job.title }));
-    if (known && r.status !== 'submitted') { r.status = 'skipped'; r.note = 'Already applied.'; }
-    else if (r.title && r.status !== 'submitted' && !finder.titleFits(r.title)) { r.status = 'skipped'; r.note = `Not a fit once opened: ${r.title}.`; }
-    else if (r.status !== 'submitted' && finder.SPAM.test(r.company || '')) { r.status = 'skipped'; r.note = `Reposting / aggregator site (${r.company}).`; }
-    if (r.limit) limits[job.ats] = true;
-    update(job.id, { status: r.status, note: r.note || '', todo: r.todo || [], changes: r.changes || [], company: r.company || job.company,
-      title: r.title || job.title, location: r.location || job.location, at: r.status === 'submitted' ? new Date().toISOString() : job.at });
-    if (r.status === 'submitted') logApplied({ ...job, ...r });
-    if (r.status === 'skipped') await call('close_tab', { tab }).catch(() => {});
-  }
+  const gateCtl = () => ({ paused, stopNow });
+  const { reviewAndMark, submitJob } = makeSubmit({ tabs, call, agent, fix, gmail, sites, jobs, update, log, fail, settings, ruleset, store, logApplied });
+  const { prepare } = makePrepare({ call, agent, fix, runner, sites, helper, store, settings, ruleset, history, applied: () => appliedExtra, limits, update, log, fail, logApplied, reviewAndMark, ctl: gateCtl });
 
-  async function prepare(job) {
-    update(job.id, { status: 'filling', note: '' });
-    if (sites[job.ats]) return prepareSite(job);
-    const opened = await agent.call('open_tab', { url: job.applyUrl });
-    const tab = Number((/Tab (\d+)/.exec(opened) || [])[1]);
-    if (!tab) throw new Error('could not open the application');
-    update(job.id, { tab });
-    await sleep(2500);
-    const page = await fix.text(tab);
-    if (!/submit|apply/i.test(page) || /no longer (open|available|accepting)|job not found|page you('| a)re looking for/i.test(page.slice(0, 1500))) {
-      update(job.id, { status: 'skipped', note: 'The posting has closed.' });
-      await agent.call('close_tab', { tab }).catch(() => {});
-      return;
-    }
-    if (finder.INTERNAL.test(page)) {
-      update(job.id, { status: 'skipped', note: 'Internal posting (for current employees only).' });
-      await agent.call('close_tab', { tab }).catch(() => {});
-      return;
-    }
-    // The filler writes essays from savedTailorDesc: point it at this job, put the old one back after.
-    const before = store.local.get('savedTailorDesc').savedTailorDesc;
-    store.local.set({ savedTailorDesc: `${job.title} at ${job.company}\n\n${job.description || ''}`.slice(0, 8000) });
-    try {
-      await agent.call('autofill', { action: 'start', tab });
-      const rs = await waitRunner();
-      const { v, rules } = ruleset();
-      const r = await fix.fixForm(tab, v, rules);
-      const summary = (await fix.text(tab)).replace(/\n+/g, ' | ').slice(0, 3000);
-      const flags = [...r.todo];
-      if (/captcha|sign-in|account/i.test(rs.message || '') && rs.status === 'review' && !/final|submit/i.test(rs.message || '')) flags.push('Filler: ' + rs.message);
-      update(job.id, { status: flags.length ? 'needs-you' : 'ready', changes: r.changes, todo: flags, essays: r.essays, summary });
-    } finally {
-      store.local.set({ savedTailorDesc: before == null ? '' : before });
-    }
-  }
-
-  async function submitJob(id) {
-    const job = jobs().find(j => j.id === id);
-    if (!job || !job.tab || !tabs.get(job.tab)) { update(id, { status: 'needs-you', note: 'Its tab was closed: run it again.' }); return; }
-    update(id, { status: 'submitting', note: '' });
-    await agent.call('switch_tab', { tab: job.tab });
-    if (sites[job.ats]) {
-      const r = await sites[job.ats].submit(job.tab);
-      if (r.result === 'submitted') { update(id, { status: 'submitted', note: '', at: new Date().toISOString() }); logApplied(job); await call('close_tab', { tab: job.tab }).catch(() => {}); }
-      else update(id, { status: 'needs-you', note: r.detail || { captcha: 'A CAPTCHA is showing: tick it in the tab, then press Submit.', none: 'No Submit button found.' }[r.result] || 'The site did not confirm it. Check the tab.' });
-      return;
-    }
-    const { rules } = ruleset();
-    let r = await fix.submit(job.tab);
-    for (let round = 0; round < 3 && r.result !== 'submitted'; round++) {
-      if (r.result === 'code') {
-        let code;
-        try { code = await gmail.code({ sinceMs: Date.now() - 5 * 60000 }); } catch (e) { update(id, { status: 'needs-you', note: 'Security code: ' + e.message }); return; }
-        await fix.enterCode(job.tab, code);
-        r = await fix.submit(job.tab);
-      } else if (r.result === 'missing') {
-        const n = await fix.fixMissing(job.tab, rules, r.detail || []);
-        if (!n) break;
-        r = await fix.submit(job.tab);
-      } else break;
-    }
-    if (r.result === 'submitted') {
-      update(id, { status: 'submitted', note: '', at: new Date().toISOString() });
-      logApplied(job);
-      await agent.call('close_tab', { tab: job.tab }).catch(() => {});
-      return;
-    }
-    const why = { captcha: 'A CAPTCHA is showing: tick it in the tab, then press Submit.', missing: 'Still missing: ' + [].concat(r.detail || []).join('; '),
-      none: 'No Submit button found.', unclear: 'Submitted? The page did not confirm it. Check the tab.' }[r.result] || r.result;
-    update(id, { status: 'needs-you', note: why });
-  }
+  // Pause holds Autopilot between steps (and the filler, via its own pause); Stop now ends the current job.
+  async function gate() { while (paused && !stopping) await sleep(300); }
 
   async function guard(fn) {
     if (running) throw new Error('Autopilot is already running.');
-    running = true; stopping = false;
+    running = true; stopping = false; paused = false; stopNow = false;
     blocker = powerSaveBlocker.start('prevent-display-sleep');
     try { if (tabs.win && !tabs.win.isDestroyed()) { tabs.win.show(); tabs.win.focus(); } await fn(); }
-    catch (e) { set('error', String(e.message || e).slice(0, 300)); }
-    finally { if (blocker != null) powerSaveBlocker.stop(blocker); blocker = null; running = false; }
+    catch (e) { fail(RUN, e); set('error', String(e.message || e).slice(0, 300)); }
+    finally { paused = false; if (blocker != null) powerSaveBlocker.stop(blocker); blocker = null; running = false; }
   }
 
   async function submitReady() {
     const ready = jobs().filter(j => j.status === 'ready');
     let i = 0;
     for (const j of ready) {
+      await gate();
       if (stopping) break;
       set('submitting', `Submitting ${++i} of ${ready.length}: ${j.title} at ${j.company}`);
-      try { await submitJob(j.id); } catch (e) { update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
+      try { await submitJob(j.id, settings().submitMode === 'review'); } catch (e) { fail(j.id, e); update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
       await sleep(4000);
     }
   }
@@ -217,9 +144,7 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     view, push,
     importOnce() { const n = importHistory(); push(); return n; },
     saveSettings(patch) {
-      const ok = {};
-      for (const [k, v] of Object.entries(patch || {})) if (k in DEFAULTS) ok[k] = typeof DEFAULTS[k] === 'number' ? Number(v) || 0 : typeof DEFAULTS[k] === 'boolean' ? !!v : String(v).slice(0, 20000);
-      data.local.set({ autopilotSettings: { ...settings(), ...ok } });
+      data.local.set({ autopilotSettings: { ...settings(), ...pickKnown(patch) } });
       push();
       return view();
     },
@@ -227,13 +152,21 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
       return guard(async () => {
         importHistory();
         const s = settings();
+        log(RUN, 'Find & Apply started');
         set('finding', 'Looking for new jobs on company hiring boards…');
         const on = s.sources.split(',').map(x => x.trim()).filter(x => finder.SOURCES.includes(x));
-        const cfg = { minHourly: s.minHourly, remoteOk: s.remoteOk, areas: s.areas.split(',').map(x => x.trim()).filter(Boolean),
+        appliedExtra = dedupe.loadApplied(appliedPaths(s.appliedFiles));   // read once per run
+        if (appliedExtra.length) log(RUN, `Applied-list files: ${appliedExtra.length} earlier applications`);
+        const cfg = { ...screenPrefs(s), remoteOk: s.remoteOk, areas: list(s.areas),
           sources: on.filter(x => !sites[x]), boards: s.boards.split(/[\s,]+/).filter(x => /^(greenhouse|lever|ashby|workable|smartrecruiters):\S+$/.test(x)) };
-        const known = [...history(), ...jobs().filter(j => j.status !== 'skipped')];
+        const known = [...history(), ...appliedExtra, ...jobs().filter(j => j.status !== 'skipped')];
         const found = cfg.sources.length ? await finder.scan(cfg, known, fetch, (d, n) => set('finding', 'Looking for new jobs on company hiring boards…', `${d}/${n} boards`))
           : { jobs: [], seen: 0 };
+        skips = found.skipList || [];
+        const why = Object.entries(found.skipped || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+        if (why) log(RUN, 'Skipped by filters: ' + why);
+        for (const x of skips.slice(0, 40)) log(RUN, `Skipped ${x.title} at ${x.company}: ${x.reasons.join('; ')}`);
+        push();
         for (const k of Object.keys(limits)) delete limits[k];
         const siteOn = on.filter(x => sites[x]);
         if (siteOn.length && !stopping) {
@@ -243,6 +176,7 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
             const r = await sites[name].search(cfg, work, (p) => set('finding', 'Searching ' + name + '…', p));
             for (const j of r.jobs) if (!known.some(h => finder.sameJob(h, j)) && !found.jobs.some(o => o.id === j.id)) found.jobs.push(j);
             found.seen += r.jobs.length;
+            log(RUN, `${name}: ${r.jobs.length} postings${r.blocked ? ' (verification check; stopped searching there)' : ''}`);
             if (r.blocked) set('finding', `${name} asked for a verification check; it stopped searching there.`);
           }
           await call('close_tab', { tab: work }).catch(() => {});
@@ -250,6 +184,7 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
         // Mix the sources so one site doesn't fill the whole batch.
         const bySrc = {};
         for (const j of found.jobs) (bySrc[j.ats] = bySrc[j.ats] || []).push(j);
+        log(RUN, `Boards: ${found.jobs.length} new of ${found.seen} open postings`);
         const mixed = [];
         for (let i = 0; mixed.length < found.jobs.length; i++) for (const k of Object.keys(bySrc)) if (bySrc[k][i]) mixed.push(bySrc[k][i]);
         const fresh = mixed.slice(0, Math.max(1, s.batchSize));
@@ -257,14 +192,15 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
           ...fresh.map(j => ({ ...j, status: 'queued', description: (j.description || '').slice(0, 4000) }))]);
         let i = 0;
         for (const j of jobs().filter(x => x.status === 'queued')) {
+          await gate();
           if (stopping) break;
           if (limits[j.ats]) { update(j.id, { status: 'skipped', note: `${j.ats} daily limit reached; it will be tried next run.` }); continue; }
           set('filling', `Filling ${++i} of ${fresh.length}: ${j.title}${j.company ? ' at ' + j.company : ''}`);
-          try { await prepare(j); } catch (e) { update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
+          try { await prepare(j); } catch (e) { fail(j.id, e); update(j.id, { status: 'needs-you', note: String(e.message || e).slice(0, 200) }); }
         }
-        if (s.autoSubmit && !stopping) await submitReady();
+        if (s.submitMode !== 'stop' && !stopping) await submitReady();
         const all = jobs();
-        set(stopping ? 'stopped' : 'done', `Found ${found.jobs.length} new (of ${found.seen} open postings). Ready ${all.filter(j => j.status === 'ready').length} · Needs you ${all.filter(j => j.status === 'needs-you').length} · Submitted ${all.filter(j => j.status === 'submitted').length}.`);
+        set(stopping ? 'stopped' : 'done', `Found ${found.jobs.length} new (of ${found.seen} open postings). Ready ${all.filter(j => j.status === 'ready').length} · Needs you ${all.filter(j => j.status === 'needs-you').length} · Submitted ${all.filter(j => j.status === 'submitted').length}.${skips.length ? ` Skipped by filters: ${skips.length}${found.skipList && found.skipList.length >= 60 ? '+' : ''}.` : ''}`);
       });
     },
     submitReady() { return guard(async () => { await submitReady(); set('done', 'Submitted the ready applications.'); }); },
@@ -272,7 +208,59 @@ function makeAutopilot({ tabs, store, data, runner, agent, gmail, userData, repo
     skip(id) { const j = update(id, { status: 'skipped', note: 'Skipped by you.' }); if (j && j.tab && tabs.get(j.tab)) tabs.close(j.tab); return view(); },
     markDone(id) { const j = jobs().find(x => x.id === id); if (j) { update(id, { status: 'submitted', at: new Date().toISOString() }); logApplied(j); } return view(); },
     open(id) { const j = jobs().find(x => x.id === id); if (j && j.tab && tabs.get(j.tab)) tabs.activate(j.tab); else if (j) tabs.create(j.applyUrl); return view(); },
-    stop() { stopping = true; runner.stop(); set('stopped', 'Stopping after this application…'); return view(); },
+    stop() { stopping = true; paused = false; set('stopped', 'Stopping after this application…'); return view(); },
+    // Interrupts the application being filled and hands it over as Needs you. A Submit in flight is never cut off.
+    stopNow() { stopping = true; stopNow = true; paused = false; runner.stop(); log(RUN, 'Stop now pressed'); set('stopped', 'Stopping now…'); return view(); },
+    pause() { if (running && !stopping) { paused = true; log(RUN, 'Paused'); st = { ...st, message: 'Paused. Press Resume to continue.' }; push(); } return view(); },
+    resume() { if (paused) { paused = false; log(RUN, 'Resumed'); push(); } return view(); },
+    // Ask about this page: the answer, and whether "Try it" (tryPage) has concrete steps to run.
+    async askPage(id, question) {
+      const j = id ? jobs().find(x => x.id === id) : null;
+      const busy = running && !paused;   // a live snapshot would switch tabs under the filler: use what was kept
+      const live = !busy && !(id && !(j && j.tab && tabs.get(j.tab)));
+      const e = (id && logs.extra(id)) || {};
+      return helper.askAbout({ tab: j ? j.tab : undefined, live, job: j || {}, why: j ? j.why || j.note || '' : '', question, page: live ? '' : e.text || '',
+        logTail: logs.lines(id || RUN).slice(-25).map(l => l.text) });
+    },
+    // Try it: the helper loop with the person's question as the goal (same rules and budget), then the usual fix-up pass.
+    tryPage(id, goal) {
+      return guard(async () => {
+        const j = jobs().find(x => x.id === id);
+        if (!j || !j.tab || !tabs.get(j.tab)) throw new Error('Its tab was closed: run it again.');
+        set('filling', `Page helper working on ${j.title}…`);
+        const r = await helper.run({ tab: j.tab, job: j, why: j.why || j.note || '', goal: String(goal || '').slice(0, 400) });
+        if (r.state !== 'done') { update(id, { status: 'needs-you', note: 'Page helper: ' + r.reason }); set('done', 'The helper handed it back: ' + r.reason); return; }
+        const { v, rules } = ruleset();
+        const again = await fix.fixForm(j.tab, v, rules);
+        update(id, { status: again.todo.length ? 'needs-you' : 'ready', todo: again.todo, note: '', why: '' });
+        set('done', again.todo.length ? 'The helper finished; questions are left for you.' : 'The helper finished: ready to submit.');
+      });
+    },
+    log: (id) => ({ lines: logs.lines(id || RUN), why: ((jobs().find(j => j.id === id) || {}).why) || '' }),
+    shot: (id) => { const e = logs.extra(id); return e && e.shot ? 'data:image/jpeg;base64,' + e.shot : ''; },
+    // Problem report: preview exactly what would be sent, then save it or email about it.
+    reportPreview(id) {
+      const job = id ? jobs().find(j => j.id === id) : null;
+      const e = (id && logs.extra(id)) || {};
+      const sections = report_.build({ env: reportEnv(), job, logs: logs.lines(id || RUN), page: { text: e.text, shot: e.shot },
+        errors, status: runner.state(), why: job ? job.why || '' : '', known: known() });
+      pending = { sections, zipPath: '' };
+      return { sections: sections.map(s => ({ id: s.id, title: s.title, bytes: s.bytes, text: s.text, image: s.image ? 'data:image/jpeg;base64,' + s.image : '' })), saveTo: downloads() };
+    },
+    reportSave() {
+      if (!pending) throw new Error('Preview the report first.');
+      const dir = downloads();
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `JobBrowser-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.zip`);
+      fs.writeFileSync(file, report_.zip(report_.filesOf(pending.sections)), { mode: 0o600 });
+      pending.zipPath = file;
+      return { path: file };
+    },
+    reportEmail() {
+      if (!pending) throw new Error('Preview the report first.');
+      require('electron').shell.openExternal(report_.mailto(pending.sections, pending.zipPath));
+      return { saved: !!pending.zipPath };
+    },
     clearDone() { saveJobs(jobs().filter(j => !['submitted', 'skipped'].includes(j.status))); push(); return view(); }
   };
 }

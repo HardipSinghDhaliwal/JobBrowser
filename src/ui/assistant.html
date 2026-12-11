@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Talk to Autopilot</title>
+<link rel="stylesheet" href="assistant.css">
+</head>
+<body>
+  <header><strong>Talk to Autopilot</strong><span><button id="setup" class="ghost" title="Claude setup">Setup</button><button id="reset" class="ghost">Start over</button></span></header>
+  <main id="log" aria-live="polite"></main>
+  <p id="tip" class="tip" hidden></p>
+  <form id="form">
+    <textarea id="text" rows="2" placeholder="Tell me about yourself and the jobs you want…" aria-label="Message"></textarea>
+    <button type="button" id="mic" class="ghost" title="Hold to talk (or hold the space bar when the box is not selected)" aria-label="Hold to talk">Mic</button>
+    <button type="submit" id="send">Send</button>
+  </form>
+  <script src="assistant.js"></script>
+</body>
+</html>

@@ -42,6 +42,8 @@ const FUSES = (FuseV1Options) => ({
     out: OUT,
     name: 'JobBrowser',
     appBundleId: 'local.jobbrowser.dev',
+    // Without this, macOS refuses the microphone to the packaged app (Talk to Autopilot's mic button).
+    ...(WIN ? {} : { extendInfo: { NSMicrophoneUsageDescription: 'JobBrowser uses the microphone only when you hold the mic button to talk to Autopilot.' } }),
     platform: WIN ? 'win32' : 'darwin',
     arch: WIN ? 'x64' : 'arm64',
     overwrite: true,

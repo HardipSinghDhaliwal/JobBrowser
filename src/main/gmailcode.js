@@ -9,6 +9,16 @@
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const QUERY = 'from:(greenhouse-mail.io OR greenhouse.io OR ashbyhq.com OR lever.co) subject:(code) newer_than:1h';
 
+// Workday's "Verify your candidate account" email comes from <tenant>@otp.workday.com.
+const LINK_QUERY = 'from:(otp.workday.com) subject:(verify) newer_than:1d';
+
+// The text of a message's parts (plain and HTML), decoded.
+function bodyText(part) {
+  if (!part) return '';
+  const own = part.body && part.body.data && /^text\//.test(part.mimeType || '') ? Buffer.from(part.body.data, 'base64url').toString('utf8') : '';
+  return own + (part.parts || []).map(bodyText).join('\n');
+}
+
 function makeGmailCode({ store, data, oauth, fetchImpl = fetch }) {
   async function token(interactive = true) {
     const saved = data.local.get('gmailCodeToken').gmailCodeToken;
@@ -53,7 +63,26 @@ function makeGmailCode({ store, data, oauth, fetchImpl = fetch }) {
     throw new Error('No security code email arrived.');
   }
 
-  return { code, token };
+  // The newest emailed link `accept` approves (it returns the URL to use, or null), since `sinceMs`,
+  // waiting up to `waitMs`. Silent: with no saved Gmail sign-in it throws rather than opening one.
+  async function link({ sinceMs = Date.now() - 10 * 60000, waitMs = 45000, accept = (u) => u } = {}) {
+    const t = await token(false);
+    const t0 = Date.now();
+    while (Date.now() - t0 <= waitMs) {
+      const list = await gmail('messages?maxResults=5&q=' + encodeURIComponent(LINK_QUERY), t);
+      for (const { id } of list.messages || []) {
+        const m = await gmail(`messages/${id}?format=full`, t);
+        if (Number(m.internalDate) < sinceMs) continue;
+        const urls = bodyText(m.payload).replace(/&amp;/g, '&').match(/https:\/\/[^\s"'<>)\]]+/g) || [];
+        for (const u of urls) { const ok = accept(u); if (ok) return ok; }
+      }
+      if (Date.now() - t0 + 5000 > waitMs) break;
+      await new Promise(r => setTimeout(r, 5000));
+    }
+    throw new Error('No verification email arrived.');
+  }
+
+  return { code, link, token };
 }
 
-module.exports = { makeGmailCode };
+module.exports = { makeGmailCode, bodyText };

@@ -8,13 +8,16 @@
 //   an empty working folder (<userData>/claude-code), so no project instructions load
 //   the filler's own system prompt; the answer comes back as JSON (--output-format json)
 // At most two requests run at once; each one times out after two minutes.
+// Without Claude Code (or when it is signed out), a saved Anthropic API key answers instead (anthropic.js).
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, execFileSync } = require('child_process');
+const { askAnthropic, looksLikeKey } = require('./anthropic');
 
 const TIMEOUT = 120000;
+const NOT_SIGNED_IN = /not logged in|please run \/login|invalid api key|authentication|oauth|not signed in/i;
 const MAX_RUNNING = 2;
 
 // Apps opened from the Finder don't get the shell's PATH: look where installers put `claude`.
@@ -39,12 +42,13 @@ function findClaude(env = process.env, exists = fs.existsSync) {
 // Plain-language reasons for the common failures.
 function explain(text) {
   const t = String(text || '');
-  if (/not logged in|please run \/login|invalid api key|authentication|oauth/i.test(t)) return 'Claude Code is not signed in. Open a terminal, run `claude`, and sign in with your Claude account.';
+  if (NOT_SIGNED_IN.test(t)) return 'Claude Code is not signed in. Open Claude > Set Up Claude… in the menu bar and click Sign in with Claude.';
   if (/usage limit|rate limit|limit reached|quota/i.test(t)) return 'Your Claude plan\'s usage limit is reached for now. Try again later, or pick another AI in Settings.';
   return t.slice(0, 300) || 'Claude Code did not answer.';
 }
 
-function makeClaudeCode({ userData, run = execFile, locate = findClaude }) {
+// apiKey: () => saved Anthropic API key or '' (the fallback when the CLI is missing or signed out)
+function makeClaudeCode({ userData, run = execFile, locate = findClaude, apiKey = () => '', fetchImpl }) {
   const work = path.join(userData, 'claude-code');
   let running = 0;
   const waiting = [];
@@ -52,10 +56,23 @@ function makeClaudeCode({ userData, run = execFile, locate = findClaude }) {
   const release = () => { const next = waiting.shift(); if (next) next(); else running--; };
 
   // { system, user, model? } → the answer text
-  async function ask({ system = '', user = '', model } = {}) {
+  async function ask(req = {}) {
+    const { system = '', user = '', model } = req;
     if (typeof system !== 'string' || typeof user !== 'string' || !user) throw new Error('Nothing to ask Claude Code.');
+    const key = apiKey();
+    const viaApi = () => askAnthropic({ key, system, user, model, fetchImpl });
     const bin = locate();
-    if (!bin) throw new Error('Claude Code is not installed. Install it from https://claude.com/claude-code, sign in with your Claude account, then try again.');
+    if (!bin) {
+      if (looksLikeKey(key)) return viaApi();
+      throw new Error('Claude Code is not installed. Open Claude > Set Up Claude… in the menu bar and click Install, or paste an API key there.');
+    }
+    try { return await askCli(bin, { system, user, model }); } catch (e) {
+      if (looksLikeKey(key) && NOT_SIGNED_IN.test(e.message)) return viaApi();
+      throw e;
+    }
+  }
+
+  async function askCli(bin, { system, user, model }) {
     fs.mkdirSync(work, { recursive: true });
     const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands'];
     if (system) args.push('--system-prompt', system.slice(0, 100000));

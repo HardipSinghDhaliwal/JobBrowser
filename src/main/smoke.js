@@ -204,6 +204,38 @@ async function accountChecks(tabs, runner, browserData, base, out) {
   c.stuck = { message: ss && ss.message, steps: (ss && ss.steps || []).map(x => x.text), after: runner.state().message, presses: await st.frames.evaluate(0, 'localStorage.getItem("presses")') };
   runner.stop();
   c.sites = Object.keys(browserData.local.get('accountSites').accountSites || {});
+  // Workday-like sign-in (acct-workday.html): social landing, React-like fields, wrong password, verify state.
+  const wd = async (setup, sites) => {
+    browserData.local.set({ accountSites: sites });
+    const t = tabs.get(tabs.create(base + 'acct-workday.html').id);
+    await loaded(t.view.webContents);
+    await t.frames.evaluate(0, setup);
+    await t.frames.evaluate(0, 'location.reload(), true');
+    await sleep(1200);
+    runner.start(t);
+    const s0 = await waitState(x => x.status === 'review' || x.status === 'stopped' || x.status === 'done');
+    const s = JSON.parse(JSON.stringify(s0));
+    runner.stop();
+    const ls = await t.frames.evaluate(0, '({ signins: localStorage.getItem("wdsignins"), creates: localStorage.getItem("wdcreates"), social: localStorage.getItem("wdsocial") })');
+    return { ...ls, url: t.view.webContents.getURL().replace(base, ''), message: s.message, steps: (s.steps || []).map(x => x.text) };
+  };
+  const clear = 'localStorage.removeItem("wdsignins"); localStorage.removeItem("wdcreates"); localStorage.removeItem("wdsocial"); localStorage.removeItem("wduser"); true';
+  const user = `localStorage.setItem("wduser", JSON.stringify({ email: "taylor@example.com", pw: "Job-Sites-Only-42!" })); true`;
+  c.wdSignIn = await wd(clear + ';' + user, {});
+  c.wdNoAccount = await wd(clear, {});
+  c.wdCreatedBefore = await wd(clear, { '127.0.0.1': { email: 'taylor@example.com', created: true } });
+  // The fields' own React-like guard: a plain .value assignment is ignored, the helper's setValue is not.
+  const g = tabs.get(tabs.create(base + 'acct-workday.html').id);
+  await loaded(g.view.webContents);
+  await g.frames.evaluate(0, 'viaemail.click(), true');
+  const { authSrc } = require('./accounts');
+  const an = await g.frames.evaluate(0, authSrc('analyze'));
+  const em = an.fields.find(f => f.role === 'email');
+  await g.frames.evaluate(0, 'sie.value = "plain@example.com", true');
+  const plain = await g.frames.evaluate(0, 'document.body.dataset.sie || ""');
+  await g.frames.evaluate(0, authSrc('setValue', em.n, 'native@example.com'));
+  c.guard = { plain, native: await g.frames.evaluate(0, 'document.body.dataset.sie || ""') };
+  c.wdSteps = [].concat(c.wdSignIn.steps, c.wdNoAccount.steps, c.wdCreatedBefore.steps);
   browserData.local.set({ accountsOn: false });
   out.checks.accounts = c;
 }

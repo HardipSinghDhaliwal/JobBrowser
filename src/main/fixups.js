@@ -8,7 +8,7 @@
 // questions no rule covers). It never ticks a CAPTCHA or a "prove you are a
 // person" box.
 
-const { pickChoice, pickText } = require('./answers');
+const { pickChoice, pickText, recheck } = require('./answers');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const refOf = (l) => /^\[(\w+)\]/.exec(l)[1];
 const bare = (s) => String(s).replace(/\s*\*\s*$/, '').replace(/\s+required$/, '').replace(/\*$/, '').trim();
@@ -70,8 +70,8 @@ function makeFixups(call) {
       const [, ref, label, val, rest] = m;
       if (/search|i'm looking for|security code|^select\.\.\.$/i.test(label) || BOT_CHECK.test(label)) { if (BOT_CHECK.test(label)) todo.push('Bot check: ' + label); continue; }
       if (val.length > 120) { essays.push(bare(label)); continue; }
-      const wrong = rules.wrong.find(([re, bad]) => re.test(label) && bad(val));
-      if (wrong) { const nv = typeof wrong[2] === 'function' ? wrong[2](val) : wrong[2]; if (nv) { await act('type', { tab, ref, text: nv }); changes.push(bare(label)); } continue; }
+      const wrong = rules.wrong.find(([re, bad]) => re.test(label) && bad(val, label));
+      if (wrong) { const nv = typeof wrong[2] === 'function' ? wrong[2](val, label) : wrong[2]; if (nv) { await act('type', { tab, ref, text: nv }); changes.push(bare(label)); } continue; }
       if (val) continue;
       const nv = pickText(rules.text, label);
       if (nv) { await act('type', { tab, ref, text: nv }); changes.push(bare(label)); }
@@ -88,7 +88,7 @@ function makeFixups(call) {
       groups.get(key).push({ ref: m[1], text: m[2], on: m[4] === 'checked' });
     }
     for (const [q, opts] of groups) {
-      if (opts.some(o => o.on) && !/authori[sz]ed|sponsor/i.test(q)) continue;
+      if (opts.some(o => o.on) && !recheck(q)) continue;
       const want = pickChoice(rules.choice, q, opts.map(o => o.text));
       const o = want && opts.find(x => x.text === want);
       if (o && !o.on) { await act('click', { tab, ref: o.ref }); changes.push(bare(q).slice(0, 80)); }

@@ -6,7 +6,9 @@
 // checkboxes and Yes/No buttons get a real mouse click (isTrusted events,
 // like a person). Each is read back; if the page did not take it, the
 // engine's own event-based path runs instead. Selects, comboboxes, dates and
-// fields in other frames use that event path directly.
+// fields in other frames use that event path directly. Dropdown buttons
+// (Workday's Select One) are opened and chosen with real clicks, via the
+// engine's trustedCombo.
 
 const fs = require('fs');
 const path = require('path');
@@ -83,6 +85,23 @@ function makeEngineHost({ tab, coreRoot, worker, control, log }) {
         if (!/^(https?:|about:blank)/.test(f.url) || CAPTCHA_FRAME.test(f.url)) continue;
         try { await inject(f.frameId); await fm.evaluate(f.frameId, 'JafPage.unlockAgreements()'); } catch (_) {}
       }
+    },
+    // Real input for dropdown buttons that ignore script clicks (Workday's
+    // Select One); the engine's trustedCombo drives these. Top frame only,
+    // where the CDP mouse coordinates are the page's own.
+    page: (field, method, ...args) => fm.evaluate(field.frame, `JafPage.${method}(${[q(local(field.id)), ...args.map(a => q(a))].join(', ')})`),
+    async trustedClick(field, r) {
+      if (field.frame !== 0 || !r || r.width < 1) return false;
+      await fm.click(r.x + r.width / 2, r.y + r.height / 2);
+      return true;
+    },
+    // Real keystrokes for typeahead lists (Greenhouse Location): one trusted
+    // key event per character; the engine falls back to its own typing if the
+    // list never appears.
+    async trustedType(field, text) {
+      if (field.frame !== 0) return false;
+      await fm.typeChars(String(text), 70);
+      return true;
     },
     peek: (field) => fm.evaluate(field.frame, `JafPage.peekOptions(${q(local(field.id))})`).catch(() => []),
     async ai(system, user) {

@@ -10,6 +10,9 @@
 //   terms   not internal-only, not a short fixed-term contract or program
 // Postings already in the history (same company and title, or same URL) are dropped.
 
+const dedupe = require('./dedupe');
+const { screen, DEFAULT_SPAM, spamRegex } = require('./screen');
+
 const DEFAULT_BOARDS = [
   'greenhouse:stripe', 'greenhouse:verkada', 'greenhouse:intercom', 'greenhouse:newrelic', 'greenhouse:anthropic',
   'greenhouse:spacex', 'greenhouse:figma', 'greenhouse:flexport', 'greenhouse:oura', 'greenhouse:togetherai',
@@ -30,7 +33,7 @@ const DEFAULT_BOARDS = [
   'ashby:watershed', 'ashby:cognition', 'ashby:plaid', 'ashby:applied', 'ashby:etched', 'ashby:exa', 'ashby:meter',
   'ashby:openrouter', 'ashby:outset', 'ashby:roboflow', 'ashby:ramp', 'ashby:linear', 'ashby:runway',
   'ashby:elevenlabs', 'ashby:deel', 'ashby:vanta', 'ashby:harvey', 'ashby:decagon', 'ashby:sierra', 'ashby:modal',
-  'ashby:supabase', 'ashby:posthog', 'ashby:glean', 'ashby:writer', 'ashby:whatnot', 'ashby:livekit', 'ashby:sequoia',
+  'ashby:supabase', 'ashby:posthog', 'ashby:sfcompute', 'ashby:factory', 'ashby:onebrief', 'ashby:glean', 'ashby:writer', 'ashby:whatnot', 'ashby:livekit', 'ashby:sequoia',
   'lever:palantir', 'lever:matterport', 'lever:SimbeRobotics', 'lever:firstup',
   'workable:huggingface', 'workable:remote', 'workable:vimeo', 'smartrecruiters:Visa', 'smartrecruiters:ServiceNow', 'smartrecruiters:WesternDigital', 'smartrecruiters:BoschGroup'
 ];
@@ -39,7 +42,7 @@ const DEFAULT_BOARDS = [
 const SOURCES = ['greenhouse', 'ashby', 'lever', 'workable', 'smartrecruiters', 'indeed', 'linkedin'];
 
 const FIT = /\b(IT|Information Technology|(Service|Operations|Field|Computer|Network|Deskside) Technician|Help ?desk|Desktop|Service Desk|End[- ]User|Workplace (Tech|Engineer|Support)|Deskside|Technical Support|IT Support|IT Operations|Systems? Administrator|Corporate Engineer|IT Engineer|IT Specialist|IT Technician|Support Engineer|Support Specialist|Support Technician|Data Center Tech)/i;
-const NOPE = /\b(Senior|Sr\.?|Staff|Principal|Manager|Director|Lead|Head|Architect|Intern(ship)?|Security|Sales|Software Engineer|Data (Scientist|Engineer)|Product (Manager|Designer)|Designer|Marketing|Finance|Legal|Recruit|Account (Executive|Manager)|German|French|Spanish|Japanese|Mandarin|Korean|Billing|Customer Support|Customer Service|Customer Success|Internal Controls?|Audit(or)?|Compliance|Risk|Producer|Business Systems|Vendor|Sales Engineer|Solutions Engineer|Backend|Frontend|Full[- ]?Stack|Developer|Machine Learning|Research(er)?)\b/i;
+const NOPE = /\b(Senior|Sr\.?|Staff|Principal|Manager|Director|Lead|Head|Architect|Intern(ship)?|Security|Sales|Software Engineer|Data (Scientist|Engineer)|Product (Manager|Designer)|Designer|Marketing|Finance|Legal|Recruit|Account (Executive|Manager)|German|French|Spanish|Japanese|Mandarin|Korean|Billing|Customer Support|Customer Service|Customer Success|Internal Controls?|Audit(or)?|Compliance|Risk|Producer|Business Systems|Vendor|Sales Engineer|Solutions Engineer|Backend|Frontend|Full[- ]?Stack|Developer|Machine Learning|Research(er)?|Fire|Alarm|HVAC|Plumb(ing|er)?|Electrician|Mechanic|Installer|Elevator|Solar|Appliance|Automotive|Diesel|Maintenance|Pest|Roof(ing|er)?|Refrigeration|Boiler|Welder|Business Analyst)\b/i;
 const ABROAD = /India|Ireland|United Kingdom|\bUK\b|London|Dublin|Colombia|Australia|Sydney|Canada|Toronto|Montreal|Germany|Berlin|Singapore|Japan|Tokyo|Brazil|Mexico|Poland|Israel|Netherlands|Amsterdam|France|Paris|Spain|Philippines|Manila|Argentina|EMEA|APAC|LATAM|Ontario|British Columbia|Quebec|Alberta|Vancouver/i;
 const INTERNAL = /internal candidates only|appl(y|ied) with your [A-Za-z]+ email|current (SpaceX )?employees only|as an employee of [A-Za-z]+, it is expected/i;
 const SHORT_TERM = /\b(winter|summer|spring|fall) 20\d\d\b|\binternship\b|\btemporary\b|\b([1-9]|1[01])[- ]month (contract|assignment|position)/i;
@@ -99,7 +102,7 @@ function normalize(ats, board, j) {
 }
 
 // Reposting / aggregator / spam posters the person asked to avoid (matched on the company or the card text).
-const SPAM = /\b(FindCore|Talentoma|Jobgether|Crossing Hurdles|Remote Hunter|TalentHop|Jobot Remote|Hyring|Applicantz|Lensa|Dice Remote|Recruit Hire)\b/i;
+const SPAM = spamRegex(DEFAULT_SPAM);
 
 // Title alone: an IT / support role, not senior, manager or unrelated.
 const titleFits = (title, cfg = {}) => (cfg.include ? new RegExp(cfg.include, 'i') : FIT).test(title) && !(cfg.exclude ? new RegExp(cfg.exclude, 'i') : NOPE).test(title);
@@ -119,6 +122,7 @@ function fits(job, cfg = {}) {
   if (INTERNAL.test(job.description)) return { ok: false, why: 'internal-only' };
   if (SHORT_TERM.test(job.title) || SHORT_TERM.test(job.description.slice(0, 1500))) return { ok: false, why: 'short-term' };
   if (job.hourly != null && cfg.minHourly && job.hourly < cfg.minHourly) return { ok: false, why: 'pay' };
+  if (cfg.screenText !== false) { const s = screen(job, job.description, cfg); if (!s.ok) return { ok: false, why: s.codes[0], reasons: s.reasons }; }
   return { ok: true };
 }
 
@@ -128,7 +132,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const normCo = (s) => norm(String(s || '').replace(/\s*\(.*?\)/g, '').replace(/,?\s*(inc|llc|ltd|corp(oration)?|co)\.?$/i, ''));
 const normTitle = (s) => norm(String(s || '').split(/\s+[-–—]\s+|\s*[(,|]/)[0]);
 const close = (x, y) => x && y && (x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x))) || (Math.min(x.length, y.length) >= 5 && (x.includes(y) || y.includes(x))));
-const sameJob = (a, b) => (a.url && a.url === b.url) || (close(normCo(a.company), normCo(b.company)) && normTitle(a.title) === normTitle(b.title));
+const sameJob = (a, b) => (a.url && a.url === b.url) || dedupe.sameJob(a, b) || (close(normCo(a.company), normCo(b.company)) && normTitle(a.title) === normTitle(b.title));
 
 async function getJson(url, fetchImpl) {
   const res = await fetchImpl(url, { headers: { 'user-agent': 'JobBrowser' }, signal: AbortSignal.timeout(15000) });
@@ -149,11 +153,11 @@ async function fetchBoard(spec, fetchImpl = fetch) {
   return [];
 }
 
-// → { jobs: [fitting, new], seen, skipped: { why: count } }
+// → { jobs: [fitting, new], seen, skipped: { why: count }, skipList: [{ title, company, reasons[] }] }
 async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () => {}) {
   const on = cfg.sources ? new Set(cfg.sources) : null;   // which hiring systems are switched on
   const boards = (cfg.boards && cfg.boards.length ? cfg.boards : DEFAULT_BOARDS).filter(b => !on || on.has(String(b).split(':')[0]));
-  const out = [], skipped = {};
+  const out = [], skipped = {}, skipList = [];   // skipList: what the text screen turned down, with its reasons
   let seen = 0, done = 0;
   const queue = [...boards];
   async function worker() {
@@ -162,7 +166,7 @@ async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () =
       for (const job of await fetchBoard(spec, fetchImpl)) {
         seen++;
         const f = fits(job, cfg);
-        if (!f.ok) { skipped[f.why] = (skipped[f.why] || 0) + 1; continue; }
+        if (!f.ok) { skipped[f.why] = (skipped[f.why] || 0) + 1; if (f.reasons && skipList.length < 60) skipList.push({ title: job.title, company: job.company || '', reasons: f.reasons }); continue; }
         if (history.some(h => sameJob(h, job)) || out.some(o => sameJob(o, job))) { skipped.applied = (skipped.applied || 0) + 1; continue; }
         out.push(job);
       }
@@ -170,7 +174,7 @@ async function scan(cfg = {}, history = [], fetchImpl = fetch, onProgress = () =
     }
   }
   await Promise.all(Array.from({ length: 8 }, worker));
-  return { jobs: out, seen, skipped };
+  return { jobs: out, seen, skipped, skipList };
 }
 
-module.exports = { scan, fetchBoard, normalize, fits, titleFits, SPAM, payPerHour, sameJob, DEFAULT_BOARDS, STATE_NAMES, INTERNAL, SOURCES };
+module.exports = { scan, fetchBoard, normalize, fits, titleFits, SPAM, DEFAULT_SPAM, screen, payPerHour, sameJob, DEFAULT_BOARDS, STATE_NAMES, INTERNAL, SOURCES };

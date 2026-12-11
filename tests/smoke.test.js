@@ -98,6 +98,18 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.match(ac.stuck.message, /did not move on\. The page says: Password must include 1 special character/);
   assert.match(ac.stuck.after, /will not press its button again/);
   assert.ok(!ac.allSteps.some(t => t.includes('Job-Sites-Only-42!')), 'the password is never in the step log');
+  // Workday-like: social landing → "Sign in with email" → React-like fields → signed in; never a social button.
+  assert.strictEqual(ac.wdSignIn.signins, '1', 'signed in through the email button and React-like fields: ' + ac.wdSignIn.steps.join(' | ') + ac.wdSignIn.message);
+  assert.strictEqual(ac.wdSignIn.social, null, 'no social button was pressed');
+  assert.deepStrictEqual(ac.guard, { plain: '', native: 'native@example.com' }, 'a plain .value assignment is ignored by the guard, setValue is not');
+  // No account yet: the wrong-password message switches to Create Account once, then waits for the emailed link.
+  assert.strictEqual(ac.wdNoAccount.creates, '1', 'account created exactly once: ' + ac.wdNoAccount.message);
+  assert.strictEqual(ac.wdNoAccount.social, null);
+  assert.match(ac.wdNoAccount.message, /check your email for a verification link/i, 'with no Gmail connected it hands over');
+  // An account was made here before: stop, no second one.
+  assert.strictEqual(ac.wdCreatedBefore.creates, null, 'no second account');
+  assert.match(ac.wdCreatedBefore.message, /created here earlier/);
+  assert.ok(!ac.wdSteps.some(t => t.includes('Job-Sites-Only-42!')), 'the password is never in the step log');
 
   // Browser basics
   assert.deepStrictEqual(c.browser, {

@@ -13,8 +13,12 @@
 //   the final page (a Submit button and no Next): it never submits
 //   sign-in or account creation it could not finish, CAPTCHA, signature or attestation
 //   required fields it could not fill, low-confidence answers, AI failure
-//   page errors after Next, a page that cleared values, a page that did not
-//   move or did not finish loading
+//   page errors after Next that two fix-and-retry rounds did not clear, a page
+//   that cleared values, a page that did not move or did not finish loading
+// When Next is refused the page's own error messages are read, each is mapped
+// to its field, and only those fields are filled again (the engine's
+// JafFill.advance; formats corrected, never passwords, SSN, bank, signatures
+// or CAPTCHAs); then Next is pressed again, at most twice.
 // Continue picks up on the same page: fields already filled are left alone,
 // so after a network or AI failure it resumes from the last verified page.
 // Pause holds before the next action; Stop ends the run; Undo page puts the
@@ -25,6 +29,7 @@
 const fs = require('fs');
 const path = require('path');
 const { makeEngineHost } = require('./engine-host');
+const { readErrors, stepMark, stuckMessage } = require('./pageerrors');
 
 const MAX_PAGES = 15;
 const PACE = 300;
@@ -87,7 +92,11 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     if (!(await waitTurn())) return;
     const s = store.local.get(['lastTailoredLatex', 'lastTailoredFormat', 'fullName']);
     let pdf = null, which = 'base resume';
-    if (s.lastTailoredLatex && s.lastTailoredFormat === 'latex' && tailoredFor && tailoredFor === run.startKey) {
+    if (run.resumeFile) {
+      try { pdf = fs.readFileSync(run.resumeFile).toString('base64'); which = 'resume chosen for this job: ' + path.basename(run.resumeFile); }
+      catch (e) { step('Resume upload: cannot read ' + run.resumeFile, 'warn'); return; }
+    }
+    if (!pdf && s.lastTailoredLatex && s.lastTailoredFormat === 'latex' && tailoredFor && tailoredFor === run.startKey) {
       const r = await worker.request({ type: 'COMPILE_LATEX', source: s.lastTailoredLatex }).catch(() => null);
       if (r && r.pdfBase64) { pdf = r.pdfBase64; which = 'resume tailored for this job'; }
     }
@@ -177,6 +186,11 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
     if (rep.stopped) return set('stopped', 'Stopped.');
     await upload(tab, formFields);
     for (const n of rep.needsYou) step(`• ${n.label}${n.required ? ' *' : ''}: ${n.reason}`, n.required ? 'warn' : '');
+    // Fields the engine tried and left for the person (a source picker with no safe choice…).
+    for (const f of rep.failed.filter(x => !x.required)) {
+      step(`• ${f.label}: ${f.reason} (yours to do)`, 'warn');
+      if (!run.left.some(l => l.label === f.label)) run.left.push({ label: f.label, reason: f.reason });
+    }
 
     scan = await host.scan();
     const blockers = [...rep.failed.filter(f => f.required), ...rep.needsYou.filter(n => n.required || /low confidence/.test(n.reason))];
@@ -185,32 +199,65 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
       return set('review', 'A signature or attestation is on this page: yours to give (or turn on "Agree & sign for me"). Then press Continue.');
     }
     if (rep.aiError) return set('review', 'The AI step failed; profile answers are filled. Fix the rest or press Continue to retry this page.');
-    if (blockers.length) return set('review', `${blockers.length} field${blockers.length > 1 ? 's' : ''} on this page need you (marked * above). Fill them, then press Continue.`);
+    if (blockers.length) {
+      const b = blockers[0];
+      return set('review', `${blockers.length} field${blockers.length > 1 ? 's' : ''} on this page need you (marked * above): ${b.label || 'a field'}${b.reason ? ' (' + b.reason + ')' : ''}${blockers.length > 1 ? ' and more' : ''}. Fill them, then press Continue.`);
+    }
 
     const next = scan.buttons.find(b => b.kind === 'next' && !b.disabled);
     const submit = scan.buttons.find(b => b.kind === 'submit');
     if (!next) {
       await saveToTracker(tab, `filled ${run.page} page${run.page > 1 ? 's' : ''} with JobBrowser Apply; submit pending`);
       run.final = true;
-      return set('review', submit ? (run.captchaOnLast ? 'Last page: solve the CAPTCHA, check every page, then submit it yourself.' : 'Last page: check every page, then submit it yourself.') : 'No Next button here: finish this page yourself.');
+      const mine = run.left.length ? ` Left for you: ${run.left.slice(0, 3).map(l => `${l.label} (${l.reason})`).join('; ')}.` : '';
+      return set('review', (submit ? (run.captchaOnLast ? 'Last page: solve the CAPTCHA, check every page, then submit it yourself.' : 'Last page: check every page, then submit it yourself.') : 'No Next button here: finish this page yourself.') + mine);
     }
 
     const beforeIds = formFields.map(f => f.id).sort().join('|');
     const beforeKey = pageKey(scan.url);
+    const beforeMark = await stepMark(tab.frames);
     if (!(await waitTurn())) return set('stopped', 'Stopped.');
     await sleep(PACE);
     await host.clickButton(next);
     step(`Clicked “${next.text}”`);
-    if (!(await settle(tab.frames))) return set('review', 'The next page did not finish loading in 20 s. Check it, then press Continue.');
-    await sleep(PACE);
-
-    const after = await host.scan();
-    const afterFields = withFrame(await host.collect());
-    if (afterFields.map(f => f.id).sort().join('|') === beforeIds && pageKey(after.url) === beforeKey) {
-      if (after.signals.errors.length) return set('review', 'The page reports: ' + after.signals.errors.slice(0, 3).join(' · '));
-      const cleared = rep.filled.filter(f => { const now = afterFields.find(x => x.id === f.id); return now && (now.value === '' || now.value === false); });
-      if (cleared.length) return set('review', `The page cleared ${cleared.length} value${cleared.length > 1 ? 's' : ''} after Next. Press Continue to fill again.`);
-      return set('review', 'Next did not move to a new page. Check it, then press Continue.');
+    let slow = false;
+    const look = async () => {
+      if (!(await settle(tab.frames))) { slow = true; return null; }
+      await sleep(PACE);
+      const after = await host.scan();
+      const afterFields = withFrame(await host.collect());
+      const mark = await stepMark(tab.frames);
+      const same = afterFields.map(f => f.id).sort().join('|') === beforeIds && pageKey(after.url) === beforeKey;
+      // A page that shows errors and the same "current step 3 of 6" has not moved, whatever it re-rendered.
+      const stuckStep = !!mark && mark === beforeMark && after.signals.errors.length > 0;
+      return { after, afterFields, moved: !same && !stuckStep };
+    };
+    const slowMsg = 'The next page did not finish loading in 20 s. Check it, then press Continue.';
+    let seen = await look();
+    if (!seen) return set('review', slowMsg);
+    if (!seen.moved) {
+      host.errors = () => readErrors(host, tab.frames);
+      const res = await JafFill.advance(host, all, { ...opts, url: scan.url, maxRounds: 2, step: (t, level) => step(t, level), clickNext: async () => {
+        if (ctl === 'stop' || !(await waitTurn())) return false;
+        const btn = (await host.scan()).buttons.find(b => b.kind === 'next' && !b.disabled);
+        if (!btn) return false;
+        await sleep(PACE);
+        await host.clickButton(btn);
+        step(`Clicked “${btn.text}” again`);
+        const again = await look();
+        if (again) seen = again;
+        return !!again && again.moved;
+      } });
+      if (ctl === 'stop' || res.stopped) return set('stopped', 'Stopped.');
+      if (slow) return set('review', slowMsg);
+      if (!res.advanced && !res.noErrors) return set('review', stuckMessage(res));
+      if (!res.advanced) {
+        const { after, afterFields } = seen;
+        if (after.signals.errors.length) return set('review', 'The page reports: ' + after.signals.errors.slice(0, 3).join(' · '));
+        const cleared = rep.filled.filter(f => { const now = afterFields.find(x => x.id === f.id); return now && (now.value === '' || now.value === false); });
+        if (cleared.length) return set('review', `The page cleared ${cleared.length} value${cleared.length > 1 ? 's' : ''} after Next. Press Continue to fill again.`);
+        return set('review', 'Next did not move to a new page. Check it, then press Continue.');
+      }
     }
     run.page++;
     run.signIns = 0;
@@ -242,13 +289,13 @@ function makeRunner({ tabs, store, worker, coreRoot, userData, report, accounts 
   return {
     watch() {},
     state: () => st,
-    start(tab) {
+    start(tab, opts = {}) {
       if (busy) throw new Error('An application is already running.');
       const url = tab ? tab.view.webContents.getURL() : '';
       if (!/^https?:/.test(url)) throw new Error('Open the application form in a tab first.');
       ctl = 'run';
       st = { status: 'running', steps: [], message: '' };
-      run = { tab, page: 1, undo: [], uploads: [], startUrl: url, startKey: pageKey(url), title: tab.view.webContents.getTitle(), final: false };
+      run = { tab, page: 1, left: [], undo: [], uploads: [], startUrl: url, startKey: pageKey(url), resumeFile: opts.resumeFile || null, title: tab.view.webContents.getTitle(), final: false };
       step('Apply started. It stops before submitting, and before anything only you should answer.');
       loop();
       return st;

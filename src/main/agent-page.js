@@ -212,15 +212,22 @@ function pageLib() {
       return { selected: clean(o.text, 80) };
     },
     fileInput(n) {
-      const el = get(n);
-      if (el.tagName === 'INPUT' && el.type === 'file') return el;
-      const inner = el.querySelector && el.querySelector('input[type=file]');
-      const near = el.closest('label') && el.closest('label').querySelector('input[type=file]');
-      const lab = el.tagName === 'LABEL' && el.control && el.control.type === 'file' ? el.control : null;
-      const parent = el.parentElement && el.parentElement.querySelector('input[type=file]');
-      const f = inner || near || lab || parent;
-      if (!f) throw new Error('element ' + n + ' is not a file upload: snapshot shows file inputs as "file"');
-      return f;
+      const el = get(n), q = (e) => (e.querySelectorAll ? [...e.querySelectorAll('input[type=file]')] : []);
+      const isF = (e) => e && e.tagName === 'INPUT' && e.type === 'file';
+      if (isF(el)) return el;
+      const lab = el.closest && el.closest('label');
+      const cands = [];
+      const add = (...l) => l.flat().forEach(e => { if (isF(e) && !cands.includes(e)) cands.push(e); });
+      add(q(el));
+      if (lab) add(lab.control, q(lab));
+      if (el.htmlFor) add(document.getElementById(el.htmlFor));
+      let up = el.parentElement;
+      for (let i = 0; i < 6 && up && !cands.length; i++, up = up.parentElement) add(q(up));
+      const box = el.closest && el.closest('[role=dialog], .jobs-easy-apply-modal, form');
+      if (!cands.length && box) add(q(box));
+      if (!cands.length) throw new Error('element ' + n + ' is not a file upload and no file input found near it');
+      const score = (e) => (/pdf/i.test(e.accept || '') ? 2 : 0) + (/resume|cv|curriculum/i.test([e.id, e.name, e.getAttribute('aria-label'), e.className].join(' ')) ? 2 : 0);
+      return cands.sort((a, b) => score(b) - score(a))[0];
     },
     scroll(n, dy) {
       if (n) get(n).scrollIntoView({ block: 'center', behavior: 'instant' });

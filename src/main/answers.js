@@ -22,6 +22,25 @@ const SKILLS = ['help desk', 'helpdesk', 'desktop support', 'technical support',
   'imaging', 'reimag', 'onboarding', 'powershell', 'python', 'bash', 'aws', 'azure', 'gcp', 'vmware', 'citrix', 'security+', 'a+', 'network+', 'ios', 'android', 'mdm'];
 const skillsIn = (text) => { const t = String(text || '').toLowerCase(); return SKILLS.filter(k => t.includes(k)); };
 
+// "How many years of experience do you have with <tool>?" → the tool, or '' for generic questions (IT, help desk, professional…).
+const GENERIC = /^(?:(?:an? |the )?(?:it|information technology|technical|desktop|customer|help ?desk|service desk|end[- ]user|professional|work|relevant|related|total|overall|similar|this|field|role|industry|position|support|service|services|experience|and|or|in|of|[/,&-])\s*)+$/i;
+function skillAsked(q) {
+  q = String(q || '');
+  if (!/\b(years?|yrs?)\b/i.test(q) || !/experience|years|\bhow many\b/i.test(q)) return '';
+  const m = /\b(?:with|using|in|on|managing|supporting|administering)\s+(.+?)\s*[?.:]*$/i.exec(q.replace(/\(.*?\)/g, ' ').replace(/\*/g, '')) || /years? of\s+(?!experience|work|professional)(.+?)\s+experience/i.exec(q);
+  const sk = m ? m[1].replace(/^(the|any|a|an)\s+/i, '').trim() : '';
+  return !sk || GENERIC.test(sk) || /\b(last|past|current|previous)\b|\byears?\b|\bsimilar\b|(role|setting|environment|capacity|industry|field|position)\s*$/i.test(sk) ? '' : sk;
+}
+const norm = (s) => ' ' + String(s || '').toLowerCase().replace(/\.(com|io|net)\b/g, '').replace(/[^a-z0-9+#]+/g, ' ').trim() + ' ';
+// Years for one named tool: profile.skillYears first; else 0 if the resume never mentions it, 1 if it does (capped by yearsExp).
+function skillYears(v, q) {
+  const sk = skillAsked(q); if (!sk) return null;
+  const map = v.skillYears || {}, key = Object.keys(map).find(k => norm(k) === norm(sk));
+  if (key) return String(Math.max(0, Math.floor(Number(map[key]) || 0)));
+  const parts = sk.split(/,|&|\band\b|\bor\b/i).map(norm).filter(x => x.trim());
+  return parts.length && parts.every(x => v.resumeNorm.includes(x)) ? String(Math.min(1, Number(v.years))) : '0';
+}
+
 function values(profile = {}, ap = {}) {
   const p = profile, first = clean(p.legalFirstName || String(p.fullName || '').split(' ')[0]);
   const last = clean(p.legalLastName || String(p.fullName || '').split(' ').slice(-1)[0]);
@@ -44,9 +63,33 @@ function values(profile = {}, ap = {}) {
     pronouns: clean(ap.pronouns || ''), languages: clean(p.languages || 'English'),
     citizen: /citizen/i.test(String(p.workAuth || 'Citizen')), naturalBorn: ap.naturalBorn !== false,
     howHeard: clean(ap.howHeard || 'Company careers website'),
+    skillYears: p.skillYears && typeof p.skillYears === 'object' ? p.skillYears : {},
+    certNorm: norm([p.certNames, p.baseResumeTex, p.resumeFacts].filter(Boolean).join(' ')),
+    resumeNorm: norm([p.baseResumeTex, p.resumeFacts, p.certNames, p.skills].filter(Boolean).join(' ')),
     resumeSkills: skillsIn(String(profile.baseResumeTex || '') + ' ' + String(profile.resumeFacts || '') + ' ' + String(profile.certNames || ''))
   };
 }
+
+// "Do you have the following license or certification: X?" / "Are you X certified?" / "Do you hold X?".
+// Driver's licenses are a separate fact, not this rule.
+const isCertQ = (q) => /licen[sc]e|certif|\bcert\b/i.test(q) && !/driver|\bcdl\b|real estate|nursing/i.test(q) && !/acknowledge|i agree|consent|attest|i certify|i hereby/i.test(q);
+const CERT_NOISE = /\b(comptia|certification|certifications|certificate|certified|license|licence|licensed|professional|valid|current|active|the|following|any|of|these|a|an|you|do|have|hold|obtain|possess|are|currently|or|and|in|with)\b/g;
+// The certs a question names: known shapes first ("A+", "CCNA", "AZ-900"), else the phrase after a colon / "hold".
+function certsAsked(q) {
+  q = String(q || '').replace(/\*/g, ' ').replace(/\(.*?\)/g, ' ');
+  const shapes = q.match(/\b[A-Za-z]{1,10}\+|\b[A-Za-z]{2,5}-\d{2,4}[A-Za-z]?\b|\b(?:CCNA|CCNP|CCIE|ITIL|CISSP|CISM|CEH|PMP|MCSA|MCSE|MCITP|MCP|RHCSA|RHCE|GSEC|OSCP|CySA|PenTest|CASP)\b/gi) || [];
+  if (shapes.length) return shapes.map(x => norm(x).trim()).filter(Boolean);
+  const m = /:\s*(.+?)\s*[?.]*$/.exec(q) || /\b(?:hold|obtain|have|possess|certified in|licensed in)\s+(?:an?\s+|the\s+)?(.+?)(?:\s+(?:certification|certificate|license|licence))?\s*[?.]*$/i.exec(q);
+  return m ? m[1].split(/,|\/|;|\bor\b|\band\b/i).map(x => norm(x.toLowerCase().replace(CERT_NOISE, ' ')).trim()).filter(x => x.length > 1) : [];
+}
+function certHeld(v, q) {
+  const asked = certsAsked(q);
+  if (!asked.length) return null;
+  const have = ' ' + String(v.certNorm || '').replace(/\bcomptia\b/g, ' ').replace(/\s+/g, ' ') + ' ';
+  return asked.some(c => have.includes(' ' + c.replace(/\bcomptia\b/g, '').trim() + ' '));
+}
+// Questions whose prefilled answer (LinkedIn keeps earlier ones) is re-checked, not trusted.
+const recheck = (q) => /authori[sz]ed|sponsor/i.test(q) || isCertQ(q);
 
 // Text boxes (only empty ones are filled, except the fixes in WRONG).
 function textRules(v) {
@@ -55,7 +98,7 @@ function textRules(v) {
     [/hourly|per hour|hour(ly)? rate/i, v.hourly],
     [/salary|compensation|pay expectation|desired pay|expected pay/i, v.salary],
     [/gpa/i, v.gpa],
-    [/how many years|years of|number of years/i, v.years],
+    [/how many years|years of|number of years/i, (label) => skillYears(v, label) ?? v.years],
     [/how many days/i, '5'],
     [/linkedin/i, v.linkedin],
     [/github|portfolio|website/i, v.website],
@@ -65,7 +108,8 @@ function textRules(v) {
     [/legal first name|^first name/i, v.first],
     [/legal last name|^last name/i, v.last],
     [/preferred (first )?name|nickname/i, v.first],
-    [/street|address line 1|^address/i, v.street],
+    [/street|address line 1|^address(?! line 2| 2\b)/i, v.street],
+    [/^(?!.*(type|country|code|extension|\bext\b|employer|reference)).*(phone|mobile|cell)/i, String(v.phone || '').replace(/[^\d+]/g, '')],
     [/where (are you|do you) (currently )?(located|live|reside)|city (and|&) state|current location|located\?/i, `${v.city}, ${v.state}`],
     [/^city/i, v.city],
     [/zip|postal/i, v.zip],
@@ -90,6 +134,7 @@ function wrongRules(v) {
   return [
     [/(meet|match)(es)? your (salary |pay )?expectations|compensation .*meet|pay range match/i, (x) => /^\d/.test(x), 'Yes'],
     [/^(?!.*(meet|match)).*(salary|compensation|desired pay)/i, (x) => x && !/\d/.test(x), v.salary],
+    [/\b(years?|yrs?)\b.*\bexperience|how many years/i, (x, label) => { const n = skillYears(v, label); return n != null && /^\d+$/.test(x) && Number(x) > Number(n); }, (x, label) => skillYears(v, label)],
     [/where (are you|do you)|city (and|&) state|current location/i, (x) => /^(yes|no)$/i.test(x), `${v.city}, ${v.state}`],
     [/(current|most recent) (company|employer)|company name/i, (x) => v.company && x && x !== v.company, v.company],
     [/location|city/i, (x) => / ,/.test(x), (x) => x.replace(/\s+,/g, ',')],
@@ -101,6 +146,8 @@ function wrongRules(v) {
 function choiceRules(v) {
   const raceFirst = [v.raceDetail && new RegExp('^' + esc(v.raceDetail), 'i'), v.race && new RegExp('^' + esc(v.race), 'i'), /^Asian/i].filter(Boolean);
   return [
+    [/^(phone )?(number )?type\b/i, /^Mobile/i],
+    [/country|nation\b/i, [/^United States( of America)?$/i, /^(US|USA|U\.S\.A?\.?)$/i, /^United States/i]],
     [/qualified applicants are considered|equal (employment )?opportunity|\beeo\b/i, /understand|acknowledge|^Yes|agree/i],
     [/hispanic|latino/i, /^(No\b|Not Hispanic)/i],
     [/race|ethnic/i, raceFirst],
@@ -111,20 +158,25 @@ function choiceRules(v) {
     [/disabilit/i, /^No\b|don.t have|do not have/i],
     [/natural-born|naturalized/i, v.naturalBorn ? /natural-born/i : /naturalized/i],
     [/u\.?s\.? person|citizen/i, v.citizen ? /U\.?S\.? citizen|^Yes/i : /^No/i],
+    [/\b(require|need)s? (visa |employment |immigration )?sponsor|\bwill you\b[^?]*\bsponsor|immigration case/i, /^No/i],   // asks about the need: before "authorized" so it wins
     [/authori[sz]ed|legally|eligible to work|permitted to work|right to work/i, /^Yes/i],
-    [/sponsor|immigration case|visa/i, /^No/i],
+    [/sponsor|visa/i, /^No/i],
     [/dual citizen|other than the united states/i, /^No/i],
     [/1099|corp-to-corp|c2c/i, /^No/i],
     [/previous(ly)? (been )?(employed|worked|applied|an employee)|ever (been )?(employed|worked|an employee)|former employee|current or former|currently (work|employ)|interviewed .* before|related to|relative|been a patient/i, /^No/i],
-    [/felony|convicted|discharged|terminated|non-?compete|sanctioned/i, /^No/i],
+    [/felony|convicted|discharged|terminated|sanctioned/i, /^No/i],
     [/clearance/i, /never held|^No|none/i],
     [/military|armed forces/i, /did not serve|not a veteran|^No/i],
     [/whatsapp|marketing|newsletter|future (job|opening)|email me about|job alert/i, /^No/i],
     [/text message|sms/i, /^Yes/i],
     [/english|proficien/i, /Fluent|Native|Expert/i],
     [/highest level of education|education level|^degree/i, /Bachelor/i],
-    [/how many years|years of (relevant |professional )?experience/i, (opts) => yearsOption(opts, Number(v.years))],
+    [/how many years|years of (relevant |professional )?experience/i, (opts, q) => yearsOption(opts, Number(skillYears(v, q) ?? v.years))],
     [/how did you (hear|learn)|\bsource\b/i, [/Company (Website|Careers|Site)|Careers (site|page|website)/i, /Job Board/i, /Online|Website/i, /Other/i]],
+    [/^(?!.*driver)(?!.*(acknowledge|i agree|consent|attest|i certify|i hereby)).*(licen[sc]e|certif|\bcert\b)/i, (opts, q) => {
+      const held = isCertQ(q) ? certHeld(v, q) : null;
+      return held == null ? null : opts.find(o => (held ? /^(Yes|True)\b/i : /^(No|False)\b/i).test(o)) || null;
+    }],
     [/acknowledge|agree|consent|confirm|certify|attest|privacy|arbitrat|read the|understand|ai policy/i, /I agree|I understand|I acknowledge|I confirm|I will read|^Yes|Acknowledge|agree|accept|reviewed/i],
     [/do you (currently )?live in (?!california|the (sf |san francisco )?bay|ca\b)/i, /^No/i],
     [/within \d+ miles|commut|on-?site|in-?office|in person|hybrid|relocat|travel|weekend|overtime|shift|18|of age|driver'?s? licen|background|drug|able to|willing|comfortable/i, /^Yes/i],
@@ -159,7 +211,7 @@ function pickChoice(rules, q, opts) {
 // question → text value, or null.
 function pickText(rules, label) {
   const r = rules.find(([re]) => re.test(label));
-  return r ? r[1] : null;
+  return r ? (typeof r[1] === 'function' ? r[1](label) : r[1]) : null;
 }
 
-module.exports = { values, textRules, wrongRules, choiceRules, pickChoice, pickText, yearsOption };
+module.exports = { certHeld, isCertQ, recheck, skillYears, skillAsked, values, textRules, wrongRules, choiceRules, pickChoice, pickText, yearsOption };

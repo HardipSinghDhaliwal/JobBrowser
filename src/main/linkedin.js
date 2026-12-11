@@ -11,7 +11,7 @@
 //   submit    unticks "Follow company" and submits
 
 const { fits, payPerHour } = require('./finder');
-const { pickChoice } = require('./answers');
+const { pickChoice, recheck } = require('./answers');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const refOf = (l) => /^\[(\w+)\]/.exec(l)[1];
 const SEARCHES = ['help desk', 'IT support', 'desktop support', 'technical support', 'IT specialist', 'systems administrator'];
@@ -71,7 +71,7 @@ function makeLinkedIn(call, fix) {
     const multi = [...groups.values()].some(o => o.length > 2);
     const page = multi ? (await call('page_text', { tab, limit: 60000 })).split('\n').map(x => x.trim()).filter(Boolean) : [];
     for (const [q, opts] of groups) {
-      if (opts.length < 2 || (opts.some(o => o.on) && !/authori[sz]ed|sponsor/i.test(q))) continue;
+      if (opts.length < 2 || (opts.some(o => o.on) && !recheck(q))) continue;
       if (opts.length === 2) {
         const want = pickChoice(rules.choice, q, ['Yes', 'No']);
         if (want) await act('click', { tab, ref: opts[want === 'Yes' ? 0 : 1].ref });

@@ -28,6 +28,7 @@ const os = require('os');
 const path = require('path');
 const { call, elementExpr } = require('./agent-page');
 const { FrameManager } = require('./frames');
+const { INSTRUCTIONS, TOOLS } = require('./agent-tools');
 
 const PORT = 47615;
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -35,45 +36,6 @@ const MAX_BODY = 1024 * 1024;
 const UPLOAD_TYPES = /\.(pdf|docx?|txt|rtf|odt|png|jpe?g)$/i;
 const SECRET = /key|token|secret|ssn|social|password|passwd|pdf|base64|latex|^jobs$|^resume$/i;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-const INSTRUCTIONS = 'JobBrowser is the person\'s own browser for job applications. Read pages as text: snapshot lists every '
-  + 'button, link and field with a ref (e12, or f3e12 inside an embedded frame); act with click/type/select_option/set_checked/'
-  + 'upload_file using that ref, then snapshot again. Refs change after a page changes. JobBrowser will not type passwords: '
-  + 'the person signs in. Before pressing a final Submit/Apply button, confirm with the person in chat. autofill runs the '
-  + 'built-in application filler, which fills page by page and stops before submitting.';
-
-const tabArg = { tab: { type: 'integer', description: 'Tab id from list_tabs (default: the active job tab)' } };
-const refArg = { ref: { type: 'string', description: 'Element ref from snapshot, e.g. e12 or f3e12' } };
-const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
-const TOOLS = [
-  { name: 'list_tabs', description: 'List the open job tabs (id, title, URL; * marks the active one).', inputSchema: obj({}) },
-  { name: 'open_tab', description: 'Open a URL (or search words) in a new job tab and wait for it to load.', inputSchema: obj({ url: { type: 'string' } }, ['url']) },
-  { name: 'switch_tab', description: 'Make a job tab the active one.', inputSchema: obj(tabArg, ['tab']) },
-  { name: 'close_tab', description: 'Close a job tab.', inputSchema: obj(tabArg, ['tab']) },
-  { name: 'navigate', description: 'Go to a URL (or search words) in a tab, or "back", "forward", "reload". Waits for the page to load.', inputSchema: obj({ url: { type: 'string' }, ...tabArg }, ['url']) },
-  { name: 'snapshot', description: 'The page as text: every button, link and field in every frame, each with a ref, their values and states, plus the start of the page text.',
-    inputSchema: obj({ ...tabArg, text_limit: { type: 'integer', description: 'Characters of page text to include (default 3000, 0 for none)' }, find: { type: 'string', description: 'Only list elements whose label contains this' } }) },
-  { name: 'page_text', description: 'The page\'s visible text, in pages (for long job descriptions).', inputSchema: obj({ ...tabArg, offset: { type: 'integer' }, limit: { type: 'integer' } }) },
-  { name: 'click', description: 'Click an element with a real mouse click (or a script click when something covers it).', inputSchema: obj({ ...refArg, ...tabArg }, ['ref']) },
-  { name: 'type', description: 'Type text into a field. Replaces what is there unless append is true; enter presses Enter after.',
-    inputSchema: obj({ ...refArg, text: { type: 'string' }, append: { type: 'boolean' }, enter: { type: 'boolean' }, ...tabArg }, ['ref', 'text']) },
-  { name: 'select_option', description: 'Choose an option in a <select> dropdown by its text or value. Custom dropdowns: click them, snapshot, click the option.',
-    inputSchema: obj({ ...refArg, option: { type: 'string' }, ...tabArg }, ['ref', 'option']) },
-  { name: 'set_checked', description: 'Tick or untick a checkbox, radio button or switch.', inputSchema: obj({ ...refArg, checked: { type: 'boolean' }, ...tabArg }, ['ref', 'checked']) },
-  { name: 'press_key', description: 'Press a key in the focused element: Enter, Tab, Escape, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp, PageDown, Space.',
-    inputSchema: obj({ key: { type: 'string' }, ...tabArg }, ['key']) },
-  { name: 'scroll', description: 'Scroll the page up or down by screens, or bring an element into view.',
-    inputSchema: obj({ direction: { type: 'string', enum: ['up', 'down'] }, screens: { type: 'number' }, ...refArg, ...tabArg }) },
-  { name: 'upload_file', description: 'Attach a file to a file upload field: resume: true for the resume saved in JobBrowser Settings, or path for a document in the home folder.',
-    inputSchema: obj({ ...refArg, resume: { type: 'boolean' }, path: { type: 'string' }, ...tabArg }, ['ref']) },
-  { name: 'wait_for', description: 'Wait until text appears on the page (up to 30 s), or just wait some seconds.', inputSchema: obj({ text: { type: 'string' }, seconds: { type: 'number' }, ...tabArg }) },
-  { name: 'screenshot', description: 'A picture of the tab, only for layout questions text cannot answer.', inputSchema: obj(tabArg) },
-  { name: 'read_profile', description: 'The person\'s saved application profile (name, contact, work authorization, answers…), secrets left out.', inputSchema: obj({}) },
-  { name: 'autofill', description: 'JobBrowser\'s own Apply filler on a tab: start (fills page by page, never submits), status, continue, pause, resume, stop, undo.',
-    inputSchema: obj({ action: { type: 'string', enum: ['start', 'status', 'continue', 'pause', 'resume', 'stop', 'undo'] }, ...tabArg }, ['action']) },
-  { name: 'autopilot', description: 'Autopilot (the one-click job applier): status; find_and_apply (find new jobs on the switched-on sites and fill them, submitting the ready ones when auto-submit is on); submit_ready; stop; settings (show); set (save settings from `settings`).',
-    inputSchema: obj({ action: { type: 'string', enum: ['status', 'find_and_apply', 'submit_ready', 'stop', 'settings', 'set'] }, settings: { type: 'object' } }, ['action']) }
-];
 
 const KEYS = { Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39],
   Home: [36], End: [35], PageUp: [33], PageDown: [34], Space: [32, ' '] };
@@ -342,7 +304,13 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
       const { frame, n } = parseRef(ref);
       if (!resume && !p) throw new Error('Give resume: true or a path.');
       const file = resume ? await resumePdf() : homeDocument(p);
-      await t.frames.setFiles(frame, elementExpr(n), [file]);
+      try { await t.frames.setFiles(frame, elementExpr(n), [file]); }
+      catch (e) {
+        if (!/no file input found/.test(e.message)) throw e;
+        // Sites like LinkedIn make the input on click: catch the file chooser instead.
+        if (!await t.frames.attachViaChooser(frame, () => clickRef(t, ref), [file])) throw e;
+        return `Attached ${path.basename(file)} to ${ref} (via file chooser).`;
+      }
       return `Attached ${path.basename(file)} to ${ref}.`;
     },
     async wait_for({ text, seconds, tab }) {
@@ -387,9 +355,13 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
         `Applied in total: ${v.applied}. Jobs: ready ${count('ready')}, needs you ${count('needs-you')}, filling ${count('filling')}, queued ${count('queued')}, submitted ${count('submitted')}, skipped ${count('skipped')}.`,
         ...v.jobs.filter(j => !['skipped'].includes(j.status)).slice(-40).map(j => `- [${j.status}] ${j.title} · ${j.company} · ${j.ats}${j.tab ? ' · tab ' + j.tab : ''}${j.note ? ' · ' + j.note : ''}${j.todo && j.todo.length ? ' · answer: ' + j.todo.join('; ') : ''}`)].join('\n');
     },
-    async autofill({ action, tab }) {
+    async autofill({ action, tab, resume_path }) {
       const fmt = (s) => [`Autofill: ${s.status}${s.message ? ' · ' + s.message : ''}`, ...(s.steps || []).slice(-25).map(x => (x.level ? `[${x.level}] ` : '') + x.text)].join('\n');
-      if (action === 'start') { await front(jobTab(tab)); runner.start(jobTab(tab)); await sleep(1500); }
+      if (action === 'start') {
+        let resumeFile = null;
+        if (resume_path) { resumeFile = homeDocument(resume_path); if (!/\.pdf$/i.test(resumeFile)) throw new Error('resume_path must be a .pdf'); }
+        await front(jobTab(tab)); runner.start(jobTab(tab), { resumeFile }); await sleep(1500);
+      }
       else if (action === 'continue') runner.continueAfterReview();
       else if (action === 'pause') runner.pause();
       else if (action === 'resume') runner.resume();
@@ -501,6 +473,8 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     close: stop,
     start,
     rotateKey() { data.local.set({ agentKey: crypto.randomBytes(24).toString('hex') }); },
+    // The arguments of `claude mcp add` that register this server; setup.js runs them for the person.
+    setupArgs: () => ['mcp', 'add', '--scope', 'user', '--transport', 'http', 'jobbrowser', `http://127.0.0.1:${port || wantPort}/mcp`, '--header', `Authorization: Bearer ${key()}`],
     setupCommand: () => `claude mcp add --scope user --transport http jobbrowser http://127.0.0.1:${port || wantPort}/mcp --header "Authorization: Bearer ${key()}"`
   };
 }

@@ -17,3 +17,4 @@ button { height: 30px; padding: 0 14px; border: 1px solid var(--accent); border-
 #sites li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 #sites li span { color: var(--muted); }
 #sites li button { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 400; height: 24px; padding: 0 8px; }
+.ghost { background: transparent; color: inherit; border: 1px solid #8884; }

@@ -79,7 +79,7 @@ async function start() {
   bubble(GREETING);
 }
 
-// ── voice: click Mic to start (it turns red), click again to stop and send; Esc cancels ──
+// ── voice: click Mic to start (it turns red), click again to stop; the transcript goes in the box to edit, then Send; Esc cancels ──
 // A toggle, not press-and-hold: Autopilot raising the window while it applies used to end a
 // hold (pointer lost), so the recording was dropped as an "accidental tap".
 let cancelled = false;
@@ -87,8 +87,8 @@ const micUi = (on) => {
   const m = $('mic');
   m.classList.toggle('rec', on);
   m.textContent = on ? 'Stop' : 'Mic';
-  m.title = on ? 'Recording… click to stop and send (Esc cancels)' : 'Click to talk, click again to send';
-  m.setAttribute('aria-label', on ? 'Recording… click to stop and send' : 'Click to talk');
+  m.title = on ? 'Recording… click to stop (Esc cancels)' : 'Click to talk, click again to stop';
+  m.setAttribute('aria-label', on ? 'Recording… click to stop' : 'Click to talk');
   m.setAttribute('aria-pressed', String(on));
 };
 async function startRec() {
@@ -110,7 +110,7 @@ async function startRec() {
     try {
       const t = await A.transcribe(await blob.arrayBuffer(), blob.type);
       dots.remove();
-      if (t.text) { while (busy) await new Promise(res => setTimeout(res, 200)); await send(t.text); }
+      if (t.text) { const box = $('text'), cur = box.value.trim(); box.value = cur ? cur + ' ' + t.text.trim() : t.text.trim(); box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
     } catch (e) { dots.remove(); bubble(clean(e), 'err'); }
   };
   r.start();

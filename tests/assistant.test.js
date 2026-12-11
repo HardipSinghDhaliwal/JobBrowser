@@ -129,3 +129,15 @@ test('context: LaTeX stripped, empties omitted, resume capped, date included, se
   assert.ok(resumeText('x'.repeat(MAX_RESUME * 2)).length < MAX_RESUME + 20);
   assert.strictEqual(resumeText(''), '');
 });
+
+test('context: references, saved answers, work data and site names are included; secrets are not', () => {
+  const { buildContext, MAX_TOTAL } = require('../src/main/assistant-context');
+  const profile = { fullName: 'Sam', gender: 'Male', willingRelocate: 'No', availableStartDate: 'Immediately', certifications: 'Net+', degree: 'BS', ssn: '999-99-9999', apiKey: 'sk-SECRET', pdfBase64: 'JVBERi0xLjQ', dateOfBirth: '1990-01-01',
+    references: [{ name: 'Ann Boss', title: 'Manager', company: 'Acme', phone: '555-0101', email: 'ann@acme.com', relationship: 'Supervisor' }],
+    answerBank: 'Q: Why do you want to work here?\nA: I like ' + 'x'.repeat(2000) + '\n\nQ: Notice period?\nA: Two weeks' };
+  const c = buildContext({ profile, autopilot: { minHourly: 30, groqKey: 'gk-SECRET' }, sites: { 'acme.wd1.myworkdayjobs.com': { email: 'a@b.c', created: true, password: 'pw-SECRET' } }, now: new Date('2026-12-10T12:00:00Z') });
+  for (const need of ['Ann Boss', 'ann@acme.com', 'Why do you want to work here?', 'Two weeks', '"gender":"Male"', '"willingRelocate":"No"', 'Net+', 'acme.wd1.myworkdayjobs.com']) assert.ok(c.includes(need), need);
+  for (const bad of ['999-99', 'SECRET', 'JVBERi', '1990-01-01', 'a@b.c']) assert.ok(!c.includes(bad), bad);
+  assert.ok(!c.includes('x'.repeat(500)));   // long answer cut, not dropped
+  assert.ok(c.length <= MAX_TOTAL + 100);
+});

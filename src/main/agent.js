@@ -131,6 +131,7 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     const t = id == null ? tabs.activeJob() : popups.get(Number(id)) || tabs.get(Number(id));
     if (!t) throw new Error(id == null ? 'No job tab is open: use open_tab.' : `No tab ${id}: use list_tabs.`);
     if (t.kind !== 'job') throw new Error(`Tab ${id} is a JobBrowser page, not a job site.`);
+    if (t.frames) t.frames.autoDialogs = true;   // a dialog would freeze the tab mid-tool (frames.js)
     return t;
   }
   // Inactive tabs have no size, so clicks and hit tests only work on the active one.

@@ -47,7 +47,20 @@ class FrameManager {
     return sessionId ? this.dbg.sendCommand(method, params, sessionId) : this.dbg.sendCommand(method, params);
   }
 
+  // A page's alert/confirm/prompt/"leave site?" dialog blocks its renderer
+  // until someone answers it, so every later call on the tab times out. On a
+  // tab Claude is driving (autoDialogs, set by agent.js) answer it the way the
+  // click that raised it intended: OK / Leave, a prompt's default text. Tabs
+  // the person browses alone keep the normal dialog.
+  onDialog(params, sessionId) {
+    this.lastDialog = { type: params.type, message: String(params.message || '').slice(0, 300), at: Date.now() };
+    const answer = { accept: true };
+    if (params.type === 'prompt') answer.promptText = params.defaultPrompt || '';
+    this.send('Page.handleJavaScriptDialog', answer, sessionId).catch(() => {});
+  }
+
   onEvent(method, params, sessionId) {
+    if (method === 'Page.javascriptDialogOpening' && this.autoDialogs) this.onDialog(params, sessionId);
     if (method === 'Page.fileChooserOpened' && this.onChooser) this.onChooser(params, sessionId);
     if (method === 'Target.attachedToTarget' && params.targetInfo && params.targetInfo.type === 'iframe') {
       const sid = params.sessionId;

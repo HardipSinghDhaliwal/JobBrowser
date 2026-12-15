@@ -9,9 +9,14 @@
 // Chrome's.
 //
 // Changes go to every listener as chrome.storage.onChanged(changes, area).
+//
+// NEVER_KEPT keys are not stored at all: dropped when the file loads and
+// ignored when set (the person chose not to keep an SSN in JobBrowser).
 
 const fs = require('fs');
 const path = require('path');
+
+const NEVER_KEPT = new Set(['ssn']);
 
 class Area {
   constructor(name, data, onChange) {
@@ -31,6 +36,7 @@ class Area {
   set(patch) {
     const changes = {};
     for (const [k, v] of Object.entries(patch || {})) {
+      if (NEVER_KEPT.has(k)) continue;
       const nv = v === undefined ? null : JSON.parse(JSON.stringify(v));
       changes[k] = { oldValue: this.data[k], newValue: nv };
       this.data[k] = nv;
@@ -62,6 +68,8 @@ async function openStore(dir, crypto, name = 'storage.bin') {
     const raw = fs.readFileSync(file);
     data = JSON.parse(await crypto.decrypt(raw));
   }
+  let dropped = false;
+  for (const k of NEVER_KEPT) if (k in data) { delete data[k]; dropped = true; }
   const listeners = new Set();
   let timer = null, writing = Promise.resolve(), dirty = false;
 
@@ -85,6 +93,7 @@ async function openStore(dir, crypto, name = 'storage.bin') {
 
   const local = new Area('local', data, emit);
   const session = new Area('session', {}, emit);
+  if (dropped) schedule();   // rewrite the file without them
   return {
     local, session,
     onChanged: { add: (l) => listeners.add(l), remove: (l) => listeners.delete(l) },
@@ -92,4 +101,4 @@ async function openStore(dir, crypto, name = 'storage.bin') {
   };
 }
 
-module.exports = { openStore, Area };
+module.exports = { openStore, Area, NEVER_KEPT };

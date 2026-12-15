@@ -9,9 +9,11 @@
 // Setup Command puts the one `claude mcp add` line that registers it on the
 // clipboard.
 //
-// What it can reach: job tabs only, and the pop-up windows they open (Indeed
-// Apply, sign-in), listed as tabs with ids from 1000 (never Settings, the
-// tracker or the side panel), the same isolated-world scripts and trusted input the Apply runner
+// What it can reach: job tabs, the pop-up windows they open (Indeed Apply,
+// sign-in), listed as tabs with ids from 1000, and the side panel as tab 0
+// (Tailor, Compile, Fill …; it holds no secrets, and anything key-shaped read
+// from it is masked). Never Settings, where the API keys live, or the
+// tracker. The same isolated-world scripts and trusted input the Apply runner
 // uses (frames.js), the Apply runner itself, and the profile minus anything
 // secret. It refuses to type into password fields, and only uploads
 // documents from the person's home folder. One tool call runs at a time; the
@@ -36,6 +38,10 @@ const MAX_BODY = 1024 * 1024;
 const UPLOAD_TYPES = /\.(pdf|docx?|txt|rtf|odt|png|jpe?g)$/i;
 const SECRET = /key|token|secret|ssn|social|password|passwd|pdf|base64|latex|^jobs$|^resume$/i;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const PANEL = 0;
+// API-key shapes (Anthropic, Google, Groq, OpenAI-style, OpenRouter …), masked in anything read from the panel.
+const KEY_SHAPE = /\b(sk-(?:ant-|or-)?[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|csk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g;
+const maskKeys = (t, text) => (t.panel ? String(text).replace(KEY_SHAPE, '[key hidden]') : text);
 
 const KEYS = { Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39],
   Home: [36], End: [35], PageUp: [33], PageDown: [34], Space: [32, ' '] };
@@ -108,7 +114,20 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
   const push = () => report(state());
 
   // ── tabs ────────────────────────────────────────────────────────────────
+  // The side panel as tab 0, attached on first use like a job tab.
+  let panelTab = null;
+  function panelView() {
+    const view = tabs.panel;
+    if (!view || view.webContents.isDestroyed()) throw new Error('The side panel is not available.');
+    if (!panelTab || panelTab.view !== view) {
+      const frames = new FrameManager(view.webContents);
+      panelTab = { id: PANEL, kind: 'job', panel: true, view, frames, ready: frames.attach().catch((e) => console.error('[agent] panel attach failed:', e.message)) };
+    }
+    return panelTab;
+  }
+  function notPanel(t, what) { if (t.panel) throw new Error(`The side panel cannot be ${what}; use a job tab.`); return t; }
   function jobTab(id) {
+    if (id != null && Number(id) === PANEL) return panelView();
     const t = id == null ? tabs.activeJob() : popups.get(Number(id)) || tabs.get(Number(id));
     if (!t) throw new Error(id == null ? 'No job tab is open: use open_tab.' : `No tab ${id}: use list_tabs.`);
     if (t.kind !== 'job') throw new Error(`Tab ${id} is a JobBrowser page, not a job site.`);
@@ -116,6 +135,12 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
   }
   // Inactive tabs have no size, so clicks and hit tests only work on the active one.
   async function front(t) {
+    if (t.panel) {
+      if (!tabs.panelOpen) { tabs.togglePanel(); await sleep(300); }
+      if (t.view.getBounds().width === 0) throw new Error('The side panel is hidden behind a docked tool: close it first.');
+      await t.ready;
+      return t;
+    }
     if (t.popup) { if (!t.win.isFocused()) { t.win.focus(); await sleep(150); } return t; }
     if (tabs.active !== t.id) { tabs.activate(t.id); await sleep(150); }
     return t;
@@ -199,8 +224,8 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     list_tabs() {
       const list = tabs.list().filter(t => t.kind === 'job');
       const pops = [...popups.values()].filter(p => !p.win.isDestroyed()).map(p => ({ ...popupInfo(p), active: false, opener: p.opener }));
-      if (!list.length && !pops.length) return 'No job tabs open.';
-      return [...list, ...pops].map(t => `${t.active ? '*' : ' '} [${t.id}] ${t.opener ? `pop-up window from tab ${t.opener}: ` : ''}${t.title || '(no title)'} — ${t.url}${t.status === 'loading' ? ' (loading)' : ''}`).join('\n');
+      const lines = [...list, ...pops].map(t => `${t.active ? '*' : ' '} [${t.id}] ${t.opener ? `pop-up window from tab ${t.opener}: ` : ''}${t.title || '(no title)'} — ${t.url}${t.status === 'loading' ? ' (loading)' : ''}`);
+      return ['  [0] Side panel (Fill, Tailor, Compile …; works on the active job tab)', ...(lines.length ? lines : ['No job tabs open.'])].join('\n');
     },
     async open_tab({ url }) {
       const info = tabs.create(resolveUrl(url));
@@ -209,8 +234,9 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
       return head(t);
     },
     async switch_tab({ tab }) { const t = await front(jobTab(tab)); return head(t); },
-    close_tab({ tab }) { const t = jobTab(tab); if (t.popup) t.win.close(); else tabs.close(t.id); return `Closed ${t.popup ? 'pop-up' : 'tab'} ${t.id}.`; },
+    close_tab({ tab }) { const t = notPanel(jobTab(tab), 'closed'); if (t.popup) t.win.close(); else tabs.close(t.id); return `Closed ${t.popup ? 'pop-up' : 'tab'} ${t.id}.`; },
     async navigate({ url, tab }) {
+      notPanel(jobTab(tab), 'navigated');
       const t = await front(jobTab(tab));
       const wc = t.view.webContents, h = wc.navigationHistory;
       if (url === 'back') { if (!h.canGoBack()) throw new Error('Nothing to go back to.'); h.goBack(); }
@@ -239,12 +265,13 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
         out.push(...items.map(it => line(f.frameId, it)));
       }
       if (pageText && pageText.text) out.push(`Page text (${pageText.text.length} of ${pageText.textLength} characters${pageText.textLength > pageText.text.length ? '; page_text for more' : ''}):`, pageText.text);
-      return out.join('\n');
+      return maskKeys(t, out.join('\n'));
     },
     async page_text({ tab, offset = 0, limit = 8000 }) {
       const t = jobTab(tab);
+      if (t.ready) await t.ready;
       const r = await t.frames.evaluate(0, call('text', Math.max(0, offset), Math.min(Math.max(1, limit), 30000)));
-      return `Characters ${offset}–${offset + r.text.length} of ${r.length}:\n${r.text}`;
+      return maskKeys(t, `Characters ${offset}–${offset + r.text.length} of ${r.length}:\n${r.text}`);
     },
     async click({ ref, tab }) {
       const t = await front(jobTab(tab));
@@ -320,6 +347,7 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
     },
     async wait_for({ text, seconds, tab }) {
       const t = jobTab(tab);
+      if (t.ready) await t.ready;
       const limit = Math.min(Math.max(Number(seconds) || (text ? 15 : 2), 0.2), 30) * 1000;
       if (!text) { await sleep(limit); return `Waited ${limit / 1000} s.`; }
       const t0 = Date.now();
@@ -365,7 +393,7 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
       if (action === 'start') {
         let resumeFile = null;
         if (resume_path) { resumeFile = ownUpload(resume_path) || homeDocument(resume_path); if (!/\.pdf$/i.test(resumeFile)) throw new Error('resume_path must be a .pdf'); }
-        await front(jobTab(tab)); runner.start(jobTab(tab), { resumeFile, coverLetter: cover_letter !== false, auto: auto === true }); await sleep(1500);
+        await front(notPanel(jobTab(tab), 'autofilled')); runner.start(jobTab(tab), { resumeFile, coverLetter: cover_letter !== false, auto: auto === true }); await sleep(1500);
       }
       else if (action === 'continue') runner.continueAfterReview();
       else if (action === 'pause') runner.pause();

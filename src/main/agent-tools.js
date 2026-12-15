@@ -4,9 +4,10 @@ const INSTRUCTIONS = 'JobBrowser is the person\'s own browser for job applicatio
   + 'button, link and field with a ref (e12, or f3e12 inside an embedded frame); act with click/type/select_option/set_checked/'
   + 'upload_file using that ref, then snapshot again. Refs change after a page changes. JobBrowser will not type passwords: '
   + 'the person signs in. Before pressing a final Submit/Apply button, confirm with the person in chat. autofill runs the '
-  + 'built-in application filler, which fills page by page and stops before submitting.';
+  + 'built-in application filler, which fills page by page and stops before submitting. Tab 0 is the side panel (Fill, Tailor, '
+  + 'Compile & Download …): snapshot and click it like a page; it acts on the active job tab.';
 
-const tabArg = { tab: { type: 'integer', description: 'Tab id from list_tabs (default: the active job tab)' } };
+const tabArg = { tab: { type: 'integer', description: 'Tab id from list_tabs (default: the active job tab; 0 is the side panel)' } };
 const refArg = { ref: { type: 'string', description: 'Element ref from snapshot, e.g. e12 or f3e12' } };
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const TOOLS = [

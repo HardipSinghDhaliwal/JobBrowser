@@ -41,7 +41,19 @@ test('store: chrome.storage semantics, encrypted on disk, onChanged', async () =
   const again = await openStore(dir, fakeCrypto);
   assert.strictEqual(again.local.get('apiKey').apiKey, 'sk-ant-SECRET');
   assert.deepStrictEqual(again.session.get(null), {}, 'session storage is not kept');
-  assert.deepStrictEqual(seen, [[['apiKey', 'ssn', 'n'], 'local'], [['tmp'], 'session']]);
+  assert.deepStrictEqual(seen, [[['apiKey', 'n'], 'local'], [['tmp'], 'session']]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('store: an SSN is never kept, and one already on disk is dropped', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jb-store-'));
+  fs.writeFileSync(path.join(dir, 'storage.bin'), await fakeCrypto.encrypt(JSON.stringify({ ssn: '999-12-3456', n: 1 })));
+  const s = await openStore(dir, fakeCrypto);
+  assert.deepStrictEqual(s.local.get(null), { n: 1 });
+  s.local.set({ ssn: '111-22-3333' });
+  assert.deepStrictEqual(s.local.get('ssn'), {});
+  await s.close();
+  assert.ok(!(await fakeCrypto.decrypt(fs.readFileSync(path.join(dir, 'storage.bin')))).includes('ssn'), 'rewritten without it');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -97,7 +109,7 @@ test('agent: only this machine, only with the key, never from a web page; MCP ba
     const list = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/list' })).json();
     assert.deepStrictEqual(list.result.tools.map(t => t.name), TOOLS.map(t => t.name));
     const call = await (await post({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_tabs', arguments: {} } })).json();
-    assert.strictEqual(call.result.content[0].text, '* [2] Acme — https://acme.example/jobs', 'job tabs only');
+    assert.strictEqual(call.result.content[0].text, '  [0] Side panel (Fill, Tailor, Compile …; works on the active job tab)\n* [2] Acme — https://acme.example/jobs', 'job tabs and the side panel; never Settings or the tracker');
     assert.strictEqual(seen[seen.length - 1].last, 'list tabs', 'the toolbar hears what Claude did');
     const bad = await (await post({ jsonrpc: '2.0', id: 5, method: 'nope' })).json();
     assert.strictEqual(bad.error.code, -32601);

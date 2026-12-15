@@ -6,12 +6,14 @@
 // Gmail, Supabase sync and LaTeX compiles therefore run here: API keys
 // never reach a web page, and requests are not subject to CORS, as in the
 // extension. Nothing from node (require, process, fs) is visible to it.
+// LaTeX compiles never go online: latex-local.js answers them with tectonic.
 
 const vm = require('vm');
 const fs = require('fs');
 const path = require('path');
 const { webcrypto } = require('crypto');
 const { dispatch } = require('./bus');
+const { localLatexFetch } = require('./latex-local');
 
 const event = () => {
   const ls = new Set();
@@ -95,7 +97,7 @@ function startWorker({ api, bus, store, extRoot, redirectBase, offline }) {
   };
 
   const ctx = {
-    chrome, console, fetch: offline ? offlineFetch : fetch, Headers, Request, Response, FormData, Blob, File, URL, URLSearchParams, AbortController, AbortSignal,
+    chrome, console, fetch: offline ? offlineFetch : localLatexFetch(fetch), Headers, Request, Response, FormData, Blob, File, URL, URLSearchParams, AbortController, AbortSignal,
     TextEncoder, TextDecoder, crypto: webcrypto, atob, btoa, structuredClone, queueMicrotask,
     setTimeout, clearTimeout, setInterval, clearInterval, performance,
     navigator: { userAgent: 'JobBrowser', onLine: true, language: 'en-US' }

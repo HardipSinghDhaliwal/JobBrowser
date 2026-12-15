@@ -32,7 +32,7 @@ test('app: side panel Fill and multi-page Apply on test pages; never submits', {
   assert.strictEqual(c.jobTabHasNoBridge, true, 'job sites get no bridge, no chrome.*, no node');
   assert.deepStrictEqual(c.conditional, { a18: 'Yes', city: 'Fresno', ex: 'Taylor', fn: 'Taylor', mgr: null, ph: '555-010-0199' });
   assert.match(c.conditionalStatus, /Still needs you: Have you ever worked here under a different manage/);
-  assert.deepStrictEqual(c.adversarial, { cm: '', fn: 'Taylor Rivera', hp: '', hp2: '', ssn: '999-12-3456' });
+  assert.deepStrictEqual(c.adversarial, { cm: '', fn: 'Taylor Rivera', hp: '', hp2: '', ssn: '' }, 'an SSN is never stored (store.js NEVER_KEPT), so it is never filled');
   assert.deepStrictEqual(c.combobox, { c: 'United States', l: 'Fresno, California, United States', s: '' });
 
   // Apply: page 1 filled, Next clicked; page 2 stops on the required essay

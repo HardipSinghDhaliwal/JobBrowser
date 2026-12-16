@@ -41,7 +41,7 @@ test('locations: env overrides, Claude memory log if present, then userData', ()
   assert.strictEqual(A.locations({}, home, fakeFs({ [claude]: 'x' })).log, claude);
   assert.strictEqual(A.locations({}, home, none, '/ud').log, '/ud/job-applications-log.md');
   const d = A.locations({ JOB_APPLICATIONS_LOG: '/a.md', JOBAPPLY_WORK: '/w', JOB_RESUMES_DIR: '/r' }, home, none);
-  assert.deepStrictEqual(d, { log: '/a.md', queue: '/w/queue.jsonl', resumes: '/r' });
+  assert.deepStrictEqual(d, { log: '/a.md', queue: '/w/queue.jsonl', jd: '/w/jd', resumes: '/r' });
   assert.strictEqual(A.locations({}, home, none).queue, '/h/u/Documents/JobApply/work/queue.jsonl');
 });
 

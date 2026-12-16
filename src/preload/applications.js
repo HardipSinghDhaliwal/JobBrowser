@@ -7,5 +7,7 @@ contextBridge.exposeInMainWorld('jbApplications', {
   search: (query) => call({ action: 'search', query: String(query || '') }),
   openResume: (id) => call({ action: 'openResume', id }),
   openJob: (id) => call({ action: 'openJob', id }),
-  showJd: (id) => call({ action: 'showJd', id })
+  getJd: (id) => call({ action: 'getJd', id }),
+  copyJd: (id) => call({ action: 'copyJd', id }),
+  copyPrompt: (id) => call({ action: 'copyPrompt', id })
 });

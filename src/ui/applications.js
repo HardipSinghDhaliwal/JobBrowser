@@ -1,5 +1,5 @@
 // applications.js (UI) — the Applications panel: search box, newest first, buttons to open the
-// resume, the job posting and the saved job description. Talks to the main process only through
+// resume, the job posting and the saved job description (shown in place, with copy buttons). Talks to the main process only through
 // window.jbApplications (preload/applications.js), naming entries by id.
 'use strict';
 const A = window.jbApplications;
@@ -29,8 +29,22 @@ function card(e) {
   if (e.resume) row.append(button('Open resume', 'main', () => A.openResume(e.id)));
   else row.append(el('span', 'none', 'resume not found'));
   if (e.jobUrl) row.append(button('Open job posting', '', () => A.openJob(e.id)));
-  if (e.jd) row.append(button('Show JD', '', () => A.showJd(e.id)));
-  li.append(row);
+  const box = el('div', 'jd');
+  box.hidden = true;
+  if (e.jd) {
+    const show = button('Show JD', '', async () => {
+      if (box.hidden && !box.firstChild) {
+        const r = await A.getJd(e.id);
+        if (!r || !r.ok) return r;
+        box.append(el('pre', 'jdtext', r.text || '(empty)'));
+      }
+      box.hidden = !box.hidden;
+      show.textContent = box.hidden ? 'Show JD' : 'Hide JD';
+    });
+    row.append(show, button('Copy job description', '', async () => { const r = await A.copyJd(e.id); if (r && r.ok) $('count').textContent = 'Job description copied.'; return r; }),
+      button('Copy interview-prep prompt', '', async () => { const r = await A.copyPrompt(e.id); if (r && r.ok) $('count').textContent = 'Interview-prep prompt copied.'; return r; }));
+  }
+  li.append(row, box);
   return li;
 }
 

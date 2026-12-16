@@ -375,12 +375,13 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, applic
       }
       return Object.keys(out).length ? JSON.stringify(out, null, 1) : 'No profile saved yet (Settings in JobBrowser).';
     },
-    async find_application({ query }) {
+    async find_application({ query, include_jd }) {
       if (!applications) throw new Error('Applications search is not available.');
       const hits = applications.search(String(query || ''), 15);
       if (!hits.length) return 'No applications match.';
       return hits.map(e => [`${e.date} · ${e.company} · ${e.title} · ${e.source || e.ats || '?'} · ${e.status}`,
-        `  resume: ${e.resume || 'resume not found'}`, `  job: ${e.jobUrl || 'unknown'}`, e.jd ? `  JD: ${e.jd}` : ''].filter(Boolean).join('\n')).join('\n');
+        `  resume: ${e.resume || 'resume not found'}`, `  job: ${e.jobUrl || 'unknown'}`, e.jd ? `  JD: ${e.jd}` : ''].filter(Boolean).join('\n')).join('\n')
+        + (include_jd && hits[0].jd ? `\n\nJob description for the first match (${hits[0].company} · ${hits[0].title}):\n${applications.jdText(hits[0])}` : '');
     },
     async autopilot({ action, settings }) {
       if (!autopilot) throw new Error('Autopilot is not available.');

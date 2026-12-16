@@ -27,6 +27,7 @@ const { makeBrowser } = require('./browser');
 const { makeAgent } = require('./agent');
 const { makeAccounts } = require('./accounts');
 const { makeApplications } = require('./applications');
+const { interviewPrompt } = require('./applications-jd');
 const { makeDetector } = require('./captcha');
 const { makeAutopilot } = require('./autopilot');
 const { makeGmailCode } = require('./gmailcode');
@@ -194,7 +195,12 @@ app.whenReady().then(async () => {
     const e = Number.isInteger(req && req.id) ? applications.get(req.id) : null;
     if (!e) return { ok: false, error: 'Entry not found: search again.' };
     if (action === 'openResume' && e.resume) { const err = await shell.openPath(e.resume); return { ok: !err, error: err }; }
-    if (action === 'showJd' && e.jd) { const err = await shell.openPath(e.jd); return { ok: !err, error: err }; }
+    if (action === 'getJd' && e.jd) return { ok: true, text: applications.jdText(e) };
+    if ((action === 'copyJd' || action === 'copyPrompt') && e.jd) {
+      const text = applications.jdText(e);
+      clipboard.writeText(action === 'copyJd' ? text : interviewPrompt(e, text, e.resume));
+      return { ok: true };
+    }
     if (action === 'openJob' && /^https?:/.test(e.jobUrl)) { tabs.create(e.jobUrl); return { ok: true }; }
     return { ok: false, error: 'Nothing to open.' };
   });

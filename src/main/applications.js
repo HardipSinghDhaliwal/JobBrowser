@@ -8,12 +8,14 @@
 //      upload/<Company>_<Title>/<name>.pdf and <anything>_Resume_<Company>_<Title>.pdf
 // A log row is matched to a queue job by company + title (dedupe.js rules) and to a resume by the
 // queue's own `upload` path first, then by the job slug (prep-lib's jobSlug). No match → no
-// resume; nothing is guessed.
+// resume; nothing is guessed. The saved job description (and, failing a queue URL, the posting URL)
+// comes from the queue, else from the JD folder by id or by strict company + title (applications-jd.js).
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const dedupe = require('./dedupe');
+const jdLib = require('./applications-jd');
 
 const safeSlug = (s) => String(s || '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
 const jobSlug = (company, title) => (safeSlug(company) + '_' + safeSlug(title)).slice(0, 80).replace(/_$/, '');
@@ -23,7 +25,7 @@ function locations(env = process.env, home = os.homedir(), fsImpl = fs, userData
   const log = env.JOB_APPLICATIONS_LOG
     || (fsImpl.existsSync(claudeLog) ? claudeLog : path.join(userData || path.join(home, 'Library/Application Support/jobbrowser'), 'job-applications-log.md'));
   const work = env.JOBAPPLY_WORK || path.join(home, 'Documents/JobApply/work');
-  return { log, queue: env.QUEUE_FILE || path.join(work, 'queue.jsonl'),
+  return { log, queue: env.QUEUE_FILE || path.join(work, 'queue.jsonl'), jd: path.join(work, 'jd'),
     resumes: env.JOB_RESUMES_DIR || path.join(home, 'Documents/Resumes/tailored') };
 }
 
@@ -97,7 +99,7 @@ function fuzzyPick(files, names) {
 }
 
 // → entries, newest first: { id, date, company, title, source, status, notes, location, pay, ats, jobUrl, resume, jd }
-function build({ rows, queue, dirs, fsImpl = fs }) {
+function build({ rows, queue, dirs, fsImpl = fs, jdItems = [] }) {
   const exists = (p) => { try { return !!p && fsImpl.existsSync(p); } catch (_) { return false; } };
   const ls = (d) => { try { return fsImpl.readdirSync(d); } catch (_) { return []; } };
   const used = new Set();
@@ -117,9 +119,17 @@ function build({ rows, queue, dirs, fsImpl = fs }) {
   return entries;
 
   function fill(e, job, row) {
-    const jd = job && exists(job.jd) ? job.jd : '';
+    let jd = job && exists(job.jd) ? job.jd : '';
+    let item = jd ? jdItems.find(i => i.file === jd) : null;
+    if (!jd && jdItems.length) {
+      item = (job && /^\d{6,}$/.test(String(job.id || '')) && jdItems.find(i => i.id === String(job.id)))
+        || jdLib.matchJd(jdItems, { company: cleanCompany(e.company), title: e.title, date: e.date })
+        || (job && jdLib.matchJd(jdItems, { company: cleanCompany(job.company), title: job.title, date: e.date })) || null;
+      jd = item ? item.file : '';
+    }
+    const jobUrl = (job ? linkedinUrl(job) || job.applyUrl || '' : '') || (item ? item.url : '');
     return { ...e, location: (job && job.location) || '', pay: (job && job.pay) || '', ats: (job && job.ats) || '',
-      jobUrl: job ? linkedinUrl(job) || job.applyUrl || '' : '', jd, resume: findResume({ job, row: row || e, dirs, ls, exists }) };
+      jobUrl, jd, resume: findResume({ job, row: row || e, dirs, ls, exists }) };
   }
 }
 
@@ -135,17 +145,20 @@ function search(entries, query) {
 
 function makeApplications({ env = process.env, home = os.homedir(), userData = '', fsImpl = fs } = {}) {
   let entries = [];
+  const jdIndex = jdLib.makeJdIndex({ fsImpl });
   const dirs = () => locations(env, home, fsImpl, userData);
   const read = (p) => { try { return fsImpl.readFileSync(p, 'utf8'); } catch (_) { return ''; } };
   return {
     // Re-reads the files each time: they change while the app runs.
     load() {
       const d = dirs();
-      entries = build({ rows: parseRows(read(d.log)), queue: parseQueue(read(d.queue)), dirs: d, fsImpl });
+      entries = build({ rows: parseRows(read(d.log)), queue: parseQueue(read(d.queue)), dirs: d, fsImpl, jdItems: jdIndex(d.jd) });
       return entries;
     },
     search(query, limit = 200) { return search(this.load(), query).slice(0, limit); },
     get: (id) => entries[id],
+    // The saved job description of an entry, cleaned up for reading ('' when there is none).
+    jdText(e) { return e && e.jd ? jdLib.trimJd(path.basename(e.jd), read(e.jd)) : ''; },
     dirs
   };
 }

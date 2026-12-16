@@ -1,5 +1,5 @@
 // Tests for Job Site Accounts' pure parts: the activation-link host check, the sign-in wording,
-// and reading a verification link from Gmail. The pages themselves run in smoke.test.js.
+// and reading a verification link from Gmail. The pages themselves run in tests/e2e/smoke.test.js.
 
 const test = require('node:test');
 const assert = require('assert');

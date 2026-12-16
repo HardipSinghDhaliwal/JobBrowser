@@ -46,7 +46,7 @@ const PRELOAD_SETUP = path.join(ROOT, 'src', 'preload', 'setup.js');
 const PRELOAD_ASSISTANT = path.join(ROOT, 'src', 'preload', 'assistant.js');
 const PRELOAD_DOCK = path.join(ROOT, 'src', 'preload', 'dock.js');
 
-// Smoke test (tests/smoke.test.js): a throwaway profile directory, no network
+// Smoke test (tests/e2e/smoke.test.js, npm run test:e2e): a throwaway profile directory, no network
 // for the worker, scripted checks, then quit. Never in a packaged build.
 const SMOKE = !app.isPackaged && process.env.JOBBROWSER_SMOKE ? process.env.JOBBROWSER_SMOKE : null;
 if (SMOKE) { app.setPath('userData', SMOKE); app.setPath('downloads', path.join(SMOKE, 'downloads')); }

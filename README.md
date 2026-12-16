@@ -95,5 +95,5 @@ Claude keeps a memory between sessions. To continue another day, start with:
 - **Read what's written for you.** Check "Why us?" answers and anything Autopilot flags before submitting.
 
 ## Development
-`npm start` runs from source · `npm test` · `npm run lint` · `npm run verify` (vendor check, lint, tests).
+`npm start` runs from source · `npm test` (fast, headless) · `npm run lint` · `npm run verify` (vendor check, lint, tests) · `npm run test:e2e` (opt-in: launches the real app and opens test tabs).
 The extension (`vendor/extension`) and fill engine (`vendor/jaf-core`) come from their own repos via `npm run sync`.

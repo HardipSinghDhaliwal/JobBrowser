@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(__dirname, '..', '..');
 const electron = require('electron');   // path to the binary when required from node
 
 test('app: side panel Fill and multi-page Apply on test pages; never submits', { timeout: 300000 }, async () => {

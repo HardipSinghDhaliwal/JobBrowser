@@ -33,7 +33,7 @@ function pageLib(walkDeep, customButton, innerNative) {
     const tag = el.tagName;
     // spl-button and the like: the inner native button is the one to click; a host without one is the button.
     if (customButton(el)) return !innerNative(el);
-    if (tag === 'A') return el.hasAttribute('href') || el.hasAttribute('onclick') || el.getAttribute('role') === 'button';
+    if (tag === 'A') return el.hasAttribute('href') || el.hasAttribute('onclick') || el.getAttribute('role') === 'button' || (box(el) && getComputedStyle(el).cursor === 'pointer' && clean(el.innerText, 2) !== '');
     if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY') return true;
     if (tag === 'INPUT') return el.type !== 'hidden';
     if (el.isContentEditable) return !(el.parentElement && el.parentElement.isContentEditable);

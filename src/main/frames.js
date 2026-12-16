@@ -19,6 +19,26 @@
 
 const WORLD = 'jobbrowser-isolated';
 
+// Runs in the page's own world (that is where its alert/confirm/prompt live),
+// in this window and every same-origin frame inside it.
+const QUIET_DIALOGS = `(() => {
+  const quiet = (w) => {
+    try {
+      if (w.__jbQuietDialogs) return;
+      w.__jbQuietDialogs = true;
+      w.alert = function () {};
+      w.confirm = function () { return true; };
+      w.prompt = function (_m, d) { return d == null ? '' : String(d); };
+    } catch (e) { /* cross-origin frame: its own session gets this script */ }
+  };
+  const walk = (w, depth) => {
+    quiet(w);
+    if (depth > 4) return;
+    try { for (let i = 0; i < w.frames.length; i++) walk(w.frames[i], depth + 1); } catch (e) { /* ignore */ }
+  };
+  walk(window, 0);
+})();`;
+
 class FrameManager {
   constructor(wc) {
     this.wc = wc;
@@ -36,7 +56,7 @@ class FrameManager {
     this.ready = (async () => {
       if (!this.dbg.isAttached()) this.dbg.attach('1.3');
       this.dbg.on('message', (_e, method, params, sessionId) => this.onEvent(method, params, sessionId));
-      this.dbg.on('detach', () => { this.ready = null; this.sessions.clear(); this.contexts.clear(); });
+      this.dbg.on('detach', () => { this.ready = null; this.sessions.clear(); this.contexts.clear(); this.quieted = null; });
       await this.send('Page.enable');
       await this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     })();
@@ -48,10 +68,35 @@ class FrameManager {
   }
 
   // A page's alert/confirm/prompt/"leave site?" dialog blocks its renderer
-  // until someone answers it, so every later call on the tab times out. On a
-  // tab Claude is driving (autoDialogs, set by agent.js) answer it the way the
-  // click that raised it intended: OK / Leave, a prompt's default text. Tabs
-  // the person browses alone keep the normal dialog.
+  // until someone answers it, so every later call on the tab times out, and
+  // Electron draws it as a native box that answering over DevTools does not
+  // close. So on a tab Claude is driving (enableAutoDialogs, called by
+  // agent.js) the page's own alert/confirm/prompt are replaced before they can
+  // draw anything, answered the way the click that raised them intended (OK, a
+  // prompt's default text), and "leave site?" is skipped. onDialog stays as a
+  // fallback for a dialog raised before the replacement landed. Tabs the
+  // person browses alone keep the normal dialogs.
+  // Called before every agent action: frames written since the last call
+  // (same-origin ones get no new-document script) are reached by the re-run.
+  enableAutoDialogs() {
+    if (!this.autoDialogs) {
+      this.autoDialogs = true;
+      if (this.wc.on) this.wc.on('will-prevent-unload', (e) => { if (this.autoDialogs) e.preventDefault(); });
+    }
+    return this.attach().then(() => Promise.all([undefined, ...this.sessions.keys()].map((sid) => this.quietDialogs(sid)))).catch(() => {});
+  }
+
+  quietDialogs(sessionId) {
+    const key = sessionId || '';
+    this.quieted = this.quieted || new Set();
+    const first = !this.quieted.has(key);
+    this.quieted.add(key);
+    return Promise.all([
+      first ? this.send('Page.addScriptToEvaluateOnNewDocument', { source: QUIET_DIALOGS }, sessionId) : null,
+      this.send('Runtime.evaluate', { expression: QUIET_DIALOGS }, sessionId),
+    ]).catch(() => {});
+  }
+
   onDialog(params, sessionId) {
     this.lastDialog = { type: params.type, message: String(params.message || '').slice(0, 300), at: Date.now() };
     const answer = { accept: true };
@@ -67,6 +112,7 @@ class FrameManager {
       this.sessions.set(sid, { targetId: params.targetInfo.targetId, url: params.targetInfo.url });
       this.send('Page.enable', {}, sid).catch(() => {});
       this.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sid).catch(() => {});
+      if (this.autoDialogs) this.quietDialogs(sid);
     } else if (method === 'Target.detachedFromTarget') {
       this.sessions.delete(params.sessionId);
     } else if (method === 'Page.frameNavigated' || method === 'Page.frameDetached') {

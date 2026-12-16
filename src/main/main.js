@@ -26,6 +26,7 @@ const { makeRunner } = require('./runner');
 const { makeBrowser } = require('./browser');
 const { makeAgent } = require('./agent');
 const { makeAccounts } = require('./accounts');
+const { makeApplications } = require('./applications');
 const { makeDetector } = require('./captcha');
 const { makeAutopilot } = require('./autopilot');
 const { makeGmailCode } = require('./gmailcode');
@@ -40,6 +41,7 @@ const EXT = path.join(ROOT, 'vendor', 'extension');
 const UI = path.join(ROOT, 'src', 'ui');
 const PRELOAD_BRIDGE = path.join(ROOT, 'src', 'preload', 'bridge.js');
 const PRELOAD_SHELL = path.join(ROOT, 'src', 'preload', 'shell.js');
+const PRELOAD_APPLICATIONS = path.join(ROOT, 'src', 'preload', 'applications.js');
 const PRELOAD_ACCOUNTS = path.join(ROOT, 'src', 'preload', 'accounts.js');
 const PRELOAD_AUTOPILOT = path.join(ROOT, 'src', 'preload', 'autopilot.js');
 const PRELOAD_SETUP = path.join(ROOT, 'src', 'preload', 'setup.js');
@@ -124,7 +126,8 @@ app.whenReady().then(async () => {
   runner = makeRunner({ tabs, store, worker, accounts, captcha: makeDetector({ tabs }), coreRoot: path.join(ROOT, 'vendor', 'jaf-core'), userData: app.getPath('userData'),
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:apply-state', state); } });
   // Claude Code's control of the job tabs (agent.js): off unless turned on.
-  agent = makeAgent({ tabs, runner, worker, store, data: browserData, userData: app.getPath('userData'),
+  const applications = makeApplications({ userData: app.getPath('userData') });
+  agent = makeAgent({ tabs, runner, worker, store, data: browserData, userData: app.getPath('userData'), applications,
     report: (state) => { if (!tabs.shell.webContents.isDestroyed()) tabs.shell.webContents.send('jb:agent-state', state); } });
 
   const activeTab = () => tabs.get(tabs.active);
@@ -149,6 +152,7 @@ app.whenReady().then(async () => {
     setLogHeight: (h) => tabs.setLogHeight(h),
     openSettings: () => tabs.create('jb://ext/options.html'),
     openTracker: () => tabs.create('jb://ext/tracker.html'),
+    openApplications: () => openApplications(),
     applyStart: () => runner.start(tabs.activeJob()),
     applyPause: () => runner.pause(),
     applyResume: () => runner.resume(),
@@ -173,6 +177,26 @@ app.whenReady().then(async () => {
     if (req && req.action === 'save' && req.payload && typeof req.payload === 'object') return accounts.save(req.payload);
     if (req && req.action === 'forget' && typeof req.payload === 'string') return accounts.forget(req.payload);
     return accounts.view();
+  });
+
+  // Applications: search past applications and open the resume sent / the job posting / the saved JD.
+  // The page names an entry by id; the paths and URLs are looked up here, never taken from the page.
+  let applicationsWin = null;
+  const openApplications = () => {
+    if (applicationsWin && !applicationsWin.isDestroyed()) { applicationsWin.focus(); return; }
+    applicationsWin = dock.open('applications', { url: 'jb://app/applications.html', preload: PRELOAD_APPLICATIONS, width: 560, title: 'Applications' });
+  };
+  ipcMain.handle('jb:applications', async (event, req) => {
+    if (!applicationsWin || applicationsWin.isDestroyed() || event.sender !== applicationsWin.webContents
+      || !String(event.senderFrame && event.senderFrame.url).startsWith('jb://app/applications.html') || event.senderFrame.parent) throw new Error('not allowed');
+    const action = req && req.action;
+    if (action === 'search') return applications.search(String(req.query || '').slice(0, 200), 300);
+    const e = Number.isInteger(req && req.id) ? applications.get(req.id) : null;
+    if (!e) return { ok: false, error: 'Entry not found: search again.' };
+    if (action === 'openResume' && e.resume) { const err = await shell.openPath(e.resume); return { ok: !err, error: err }; }
+    if (action === 'showJd' && e.jd) { const err = await shell.openPath(e.jd); return { ok: !err, error: err }; }
+    if (action === 'openJob' && /^https?:/.test(e.jobUrl)) { tabs.create(e.jobUrl); return { ok: true }; }
+    return { ok: false, error: 'Nothing to open.' };
   });
 
   // Autopilot: one window, the only page that can reach autopilot.js. Long runs are
@@ -279,6 +303,9 @@ app.whenReady().then(async () => {
     ] },
     { label: 'Autopilot', submenu: [
       { label: 'Open Autopilot…', accelerator: 'CmdOrCtrl+Shift+A', click: openAutopilot }
+    ] },
+    { label: 'Applications', submenu: [
+      { label: 'Search Applications…', accelerator: 'CmdOrCtrl+Shift+J', click: openApplications }
     ] },
     { label: 'Accounts', submenu: [
       { label: 'Job Site Accounts…', click: openAccounts }

@@ -88,7 +88,7 @@ async function frameOffset(fm, id, scroll) {
   return po && { x: po.x + model.content[0], y: po.y + model.content[1] };
 }
 
-function makeAgent({ tabs, runner, worker, store, data, userData, report, port: wantPort = PORT }) {
+function makeAgent({ tabs, runner, worker, store, data, userData, report, applications, port: wantPort = PORT }) {
   let server = null, port = null, error = '', last = '', queue = Promise.resolve();
   let autopilot = null;   // set by main.js once Autopilot exists
 
@@ -374,6 +374,13 @@ function makeAgent({ tabs, runner, worker, store, data, userData, report, port: 
         else if (typeof v === 'number' || typeof v === 'boolean') out[k] = v;
       }
       return Object.keys(out).length ? JSON.stringify(out, null, 1) : 'No profile saved yet (Settings in JobBrowser).';
+    },
+    async find_application({ query }) {
+      if (!applications) throw new Error('Applications search is not available.');
+      const hits = applications.search(String(query || ''), 15);
+      if (!hits.length) return 'No applications match.';
+      return hits.map(e => [`${e.date} · ${e.company} · ${e.title} · ${e.source || e.ats || '?'} · ${e.status}`,
+        `  resume: ${e.resume || 'resume not found'}`, `  job: ${e.jobUrl || 'unknown'}`, e.jd ? `  JD: ${e.jd}` : ''].filter(Boolean).join('\n')).join('\n');
     },
     async autopilot({ action, settings }) {
       if (!autopilot) throw new Error('Autopilot is not available.');

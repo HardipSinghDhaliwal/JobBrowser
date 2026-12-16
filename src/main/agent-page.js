@@ -80,6 +80,8 @@ function pageLib(walkDeep, customButton, innerNative) {
       const t = clean(host.getAttribute('aria-label') || host.innerText || host.textContent);
       if (t) return t;
     }
+    const si = standIn(el);
+    if (si && !box(el) && clean(si.innerText || si.parentElement.innerText)) return clean(si.innerText || si.parentElement.innerText);
     const k = kind(el);
     if (!/^(textbox|select|combobox|searchbox|spinbutton|slider|file)$/.test(k)) { const t = clean(el.innerText || el.textContent); if (t) return t; }
     if (el.tagName === 'INPUT' && /^(submit|button|reset)$/.test(el.type) && el.value) return clean(el.value);
@@ -101,8 +103,16 @@ function pageLib(walkDeep, customButton, innerNative) {
   const box = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; return getComputedStyle(el).visibility !== 'hidden'; };
   // Shown on the page, or a check box, radio or file input drawn by its label or a styled stand-in.
   function shown(el) {
-    if (el.tagName === 'INPUT' && /^(checkbox|radio|file)$/.test(el.type)) return el.getClientRects().length > 0 || (el.labels && [...el.labels].some(box)) || el.type === 'file';
+    if (el.tagName === 'INPUT' && /^(checkbox|radio|file)$/.test(el.type)) return el.getClientRects().length > 0 || (el.labels && [...el.labels].some(box)) || el.type === 'file' || !!standIn(el);
     return box(el);
+  }
+  // A hidden check box or radio drawn by an unlinked sibling (Taleo Business Edition answer lists): the drawn row to click.
+  function standIn(el) {
+    if (el.tagName !== 'INPUT' || !/^(checkbox|radio)$/.test(el.type)) return null;
+    const p = el.parentElement;
+    if (!p) return null;
+    const sib = [...p.children].find(c => c !== el && box(c));
+    return sib || (box(p) && p.querySelectorAll('input').length === 1 ? p : null);
   }
 
   function describe(el) {
@@ -143,7 +153,7 @@ function pageLib(walkDeep, customButton, innerNative) {
   // Where the element is, inside its own frame's viewport.
   function target(el) {
     if (box(el)) return el;
-    return (el.labels && [...el.labels].find(box)) || null;
+    return (el.labels && [...el.labels].find(box)) || standIn(el);
   }
 
   const api = {

@@ -36,6 +36,7 @@ const { makeSetup } = require('./setup');
 const { makeAssistant } = require('./assistant');
 const { wireSetupWindows } = require('./setup-windows');
 const { makeDock } = require('./dock');
+const { makeClearing } = require('./clearing');
 
 const ROOT = path.join(__dirname, '..', '..');
 const EXT = path.join(ROOT, 'vendor', 'extension');
@@ -47,6 +48,7 @@ const PRELOAD_ACCOUNTS = path.join(ROOT, 'src', 'preload', 'accounts.js');
 const PRELOAD_AUTOPILOT = path.join(ROOT, 'src', 'preload', 'autopilot.js');
 const PRELOAD_SETUP = path.join(ROOT, 'src', 'preload', 'setup.js');
 const PRELOAD_ASSISTANT = path.join(ROOT, 'src', 'preload', 'assistant.js');
+const PRELOAD_CLEAR = path.join(ROOT, 'src', 'preload', 'clear.js');
 const PRELOAD_DOCK = path.join(ROOT, 'src', 'preload', 'dock.js');
 
 // Smoke test (tests/e2e/smoke.test.js, npm run test:e2e): a throwaway profile directory, no network
@@ -179,6 +181,23 @@ app.whenReady().then(async () => {
     return accounts.view();
   });
 
+  // Clear Browsing Data: history (by range), cache, and, only if ticked, cookies, on the job session.
+  // The extension session is not passed to clearing.js at all.
+  const clearing = makeClearing({ jobSession, data: browserData.local, userData: app.getPath('userData') });
+  let clearWin = null;
+  const openClear = () => {
+    if (clearWin && !clearWin.isDestroyed()) { clearWin.focus(); return; }
+    clearWin = dock.open('clear', { url: 'jb://app/clear.html', preload: PRELOAD_CLEAR, width: 420, title: 'Clear Browsing Data' });
+  };
+  ipcMain.handle('jb:clear', async (event, req) => {
+    if (!clearWin || clearWin.isDestroyed() || event.sender !== clearWin.webContents
+      || !String(event.senderFrame && event.senderFrame.url).startsWith('jb://app/clear.html') || event.senderFrame.parent) throw new Error('not allowed');
+    if (req && req.action === 'run') {
+      try { return await clearing.run(req.payload); } catch (e) { return { ok: false, error: String((e && e.message) || e).slice(0, 200) }; }
+    }
+    return clearing.view();
+  });
+
   // Applications: search past applications and open the resume sent / the job posting / the saved JD.
   // The page names an entry by id; the paths and URLs are looked up here, never taken from the page.
   let applicationsWin = null;
@@ -295,7 +314,7 @@ app.whenReady().then(async () => {
       { label: 'Back', click: () => shellActions.back() },
       { label: 'Forward', click: () => shellActions.forward() },
       { type: 'separator' }, ...browser.historyItems(), { type: 'separator' },
-      { label: 'Clear Browsing Data…', accelerator: 'CmdOrCtrl+Shift+Backspace', click: () => browser.clearBrowsingData() }
+      { label: 'Clear Browsing Data…', accelerator: 'CmdOrCtrl+Shift+Delete', click: openClear }
     ] },
     { label: 'Bookmarks', submenu: [
       { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => browser.toggleBookmark(activeTab()) },

@@ -1,7 +1,7 @@
 // browser.js — what makes the job tabs a browser and not just a viewer:
 // history and address-bar suggestions, bookmarks, reopen closed tab, tabs
 // restored at launch, downloads, the right-click menu, find in page, error
-// pages, sign-in popups, HTML full screen, printing, clear browsing data.
+// pages, sign-in popups, HTML full screen, printing.
 //
 // Its data (history, bookmarks, last session) is a second encrypted file
 // (<userData>/browser.bin, same safeStorage key), apart from the extension's
@@ -9,7 +9,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { Menu, clipboard, shell, dialog, app } = require('electron');
+const { Menu, clipboard, shell, app } = require('electron');
 const { isPopup, popupBounds } = require('./popup');
 
 const HISTORY_MAX = 5000;
@@ -207,19 +207,9 @@ function makeBrowser({ tabs, data, jobSession, extSession, toShell }) {
   function historyItems() {
     return get('history', []).slice(0, 15).map(h => ({ label: (h.title || h.url).slice(0, 70), click: () => tabs.create(h.url) }));
   }
-  async function clearBrowsingData() {
-    const r = await dialog.showMessageBox(tabs.win, { type: 'warning', buttons: ['Clear', 'Cancel'], defaultId: 1, cancelId: 1,
-      message: 'Clear browsing data?', detail: 'Removes history and every job site\'s cookies, logins and cached files. Bookmarks and your profile stay.' });
-    if (r.response !== 0) return false;
-    d.set({ history: [] });
-    closed = [];
-    await jobSession.clearStorageData();
-    await jobSession.clearCache();
-    return true;
-  }
 
   return { attach, windowOpen, suggest, resolve, toggleBookmark, isBookmarked, bookmarks, bookmarkMenu, remember, reopenClosed,
-    saveSession, restoreSession, downloadsMenu, find, stopFind, historyItems, clearBrowsingData, downloadsCount: () => downloads.filter(x => x.state === 'progressing').length };
+    saveSession, restoreSession, downloadsMenu, find, stopFind, historyItems, downloadsCount: () => downloads.filter(x => x.state === 'progressing').length };
 }
 
 module.exports = { makeBrowser };

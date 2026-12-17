@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clear Browsing Data</title>
+<link rel="stylesheet" href="clear.css">
+</head>
+<body>
+  <h1>Clear Browsing Data</h1>
+  <form id="f">
+    <label>Time range
+      <select id="range">
+        <option value="hour">Last hour</option>
+        <option value="day">Last 24 hours</option>
+        <option value="week">Last 7 days</option>
+        <option value="all">All time</option>
+      </select>
+    </label>
+    <label class="row" id="historyRow"><input type="checkbox" id="history" checked> Browsing history</label>
+    <label class="row"><input type="checkbox" id="cache" checked> <span>Cached images and files <span class="muted">(all time)</span></span></label>
+    <label class="row"><input type="checkbox" id="cookies"> <span>Cookies and site sign-ins <span class="muted">(all time)</span></span></label>
+    <p class="warn" id="warn" hidden>You'll be signed out of job sites.</p>
+    <p class="note">Your profile, saved and applied jobs, bookmarks, Autopilot settings, uploads, and Job Site Accounts are never cleared.</p>
+    <div class="buttons"><span id="status" aria-live="polite"></span><button type="button" id="close" class="ghost">Close</button><button type="submit" id="go">Clear data</button></div>
+  </form>
+  <script src="clear.js"></script>
+</body>
+</html>

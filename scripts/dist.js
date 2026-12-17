@@ -50,7 +50,7 @@ const FUSES = (FuseV1Options) => ({
     asar: true,
     prune: true,
     ...(WIN ? { win32metadata: { CompanyName: 'JobBrowser', ProductName: 'JobBrowser', FileDescription: 'JobBrowser' } } : {}),
-    ignore: [/^\/tests($|\/)/, /^\/dist($|\/)/, /^\/scripts($|\/)/, /^\/eslint\.config\.js$/, /\.md$/, /^\/\.git/]
+    ignore: [/^\/tests($|\/)/, /^\/dist[^/]*($|\/)/, /^\/docs($|\/)/, /^\/scripts($|\/)/, /^\/eslint\.config\.js$/, /\.md$/, /^\/\.git/]
   });
 
   if (WIN) {

@@ -353,7 +353,7 @@ async function run({ tabs, store, runner, browser, worker, browserData }) {
       await shoot(tabs.panel.webContents, 'panel');
       await tabs.panel.webContents.executeJavaScript('document.getElementById("tailorToggleBtn").click(); true');
       await shoot(tabs.panel.webContents, 'panel-tailor');
-      for (const page of ['options', 'tracker']) {
+      for (const page of ['options']) {
         const t = tabs.get(tabs.create('jb://ext/' + page + '.html').id);
         await loaded(t.view.webContents);
         await shoot(t.view.webContents, page);

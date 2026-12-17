@@ -7,7 +7,7 @@
 //           sandboxed, context-isolated, no preload, no bridge of any kind
 //   panel   the extension's side panel (jb://ext/popup.html) on the right
 //   dock    a tool panel (Autopilot, assistant, setup, accounts; dock.js) in its place
-//   ext     extension pages opened as tabs (Settings, tracker), with the bridge
+//   ext     extension pages opened as tabs (Settings), with the bridge
 //
 // Tab ids are small integers, like Chrome's. Events go out through `emit`:
 //   tabs.onUpdated(id, change, tab) · tabs.onActivated({ tabId }) · tabs.onRemoved(id)

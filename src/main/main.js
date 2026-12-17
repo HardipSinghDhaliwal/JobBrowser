@@ -8,7 +8,7 @@
 //                       jb:// (protocol.js); the only session with a bridge.
 //
 // The extension runs unchanged from vendor/extension: its worker in worker.js,
-// its pages (side panel, Settings, tracker) as jb://ext/… views. The fill
+// its pages (side panel, Settings) as jb://ext/… views. The fill
 // engine (vendor/jaf-core) is the same copy the extension ships.
 
 const path = require('path');
@@ -152,7 +152,6 @@ app.whenReady().then(async () => {
     togglePanel: () => tabs.togglePanel(),
     setLogHeight: (h) => tabs.setLogHeight(h),
     openSettings: () => tabs.create('jb://ext/options.html'),
-    openTracker: () => tabs.create('jb://ext/tracker.html'),
     openApplications: () => openApplications(),
     applyStart: () => runner.start(tabs.activeJob()),
     applyPause: () => runner.pause(),

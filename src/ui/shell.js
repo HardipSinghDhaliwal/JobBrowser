@@ -163,7 +163,6 @@ $('downloads').addEventListener('click', () => S.act('downloadsMenu'));
 $('panel').addEventListener('click', () => S.act('togglePanel'));
 $('settings').addEventListener('click', () => S.act('openSettings'));
 $('applications').addEventListener('click', () => S.act('openApplications'));
-$('tracker').addEventListener('click', () => S.act('openTracker'));
 for (const id of ['applyStart', 'applyPause', 'applyResume', 'applyStop', 'applyUndo', 'applyNext']) {
   $(id).addEventListener('click', () => S.act(id).catch((e) => { applyState = { ...applyState, message: String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }; renderApply(); }));
 }
